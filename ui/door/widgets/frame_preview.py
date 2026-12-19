@@ -66,7 +66,7 @@ class FramePreview(QWidget):
     def _profile_path(name, source, sign, diameter):
         if not source:
             return None
-        program = simulate(source, sign=sign, budget=10000, diameter=diameter)
+        program = simulate(source, fragment=True, sign=sign, budget=10000, diameter=diameter)
         if not program.complete:
             return None
         # Height runs down the drawing. Side strips use depth (−Z),

@@ -78,6 +78,28 @@ A PySide6 desktop application for generating CNC G-code files for **door manufac
    - Edit directly if needed — a sync indicator flags stale output
    - Export both files to `~/CNC/Output/` (or a custom directory)
 
+### Enable LinuxCNC validation
+
+On Debian with LinuxCNC 2.9 packages, install the system preview interpreter and restart the app. Keep using your usual Python virtual environment for the UI.
+
+```bash
+sudo apt install linuxcnc-uspace
+/usr/bin/python3 -c 'import gcode, rs274.interpret; print(gcode.__file__)'
+```
+
+The toolbar shows **LinuxCNC** when the editor uses the AXIS interpreter. **Estimate** means LinuxCNC was unavailable and the app is using a limited Python approximation. Its errors and paths can differ. A failed native run reports a partial preview and never switches parsers to clear an error.
+
+For the tested **2.9.10** source build, run these commands from the project root on Debian with a `.venv`. The build helper compiles the upstream interpreter and AXIS extension locally. It requires LinuxCNC 2.9 support libraries and the system Python development files.
+
+```bash
+sudo apt install g++ linuxcnc-uspace linuxcnc-uspace-dev libboost-python-dev python3-dev
+git clone --depth 1 --branch v2.9.10 https://github.com/LinuxCNC/linuxcnc.git ../linuxcnc
+tools/build_linuxcnc_preview.sh ../linuxcnc
+.venv/bin/python -m unittest discover -s tests -p test_linuxcnc.py -v
+```
+
+The app looks in `.venv/lib/linuxcnc-preview` before the system packages. Set `CNC_LINUXCNC_DIR` to override this with a trusted build directory containing the extension, supporting libraries and `rs274` package. The native tests should run without skips.
+
 ### Editing and simulating G-code
 
 In the type editor, switch between **Profile** (name and images) and **Simulation** on the left. Drag the divider to adjust the width. The G-code stays on the right. Use **File** to open or save a G-code file and **Variables** to insert a placeholder.
@@ -89,6 +111,8 @@ In other editors, click **Simulator** to show or hide the path. **Ctrl+Shift+P**
 - Use **Play** or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
 - Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
 - Door Setup draws the programmed profile feeds on the side strips and face. Solid markers remain where contour data is unavailable.
+
+LinuxCNC stops at the first interpreter error on the executed path. Fix it to reveal any subsequent errors. The editor displays LinuxCNC’s English message. Template expansion, offline restrictions and simulated input warnings come from Door Wizard. Standalone type previews supply an end block and the selected X direction. Door templates and generated files use their own program endings.
 
 The offline preview starts at XYZ zero in millimeters. It assumes coincident work and machine origins and omits tool offsets. Check the final file in LinuxCNC with the intended machine configuration before machining. See [supported operations and limits](GCODE_PLAN.md#implementation-notes).
 

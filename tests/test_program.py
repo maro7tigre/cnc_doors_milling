@@ -1,9 +1,31 @@
 import unittest
 from pathlib import Path
 
-from ui.gcode_ide.program import simulate
+from ui.gcode_ide.program import simulate_approximate as simulate
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples/linuxcnc"
+
+
+def door_variables(read):
+    variables = dict(
+        door_depth=40,
+        door_height=2100,
+        door_width=900,
+        hinge_z_position=20,
+        lock_active=2,
+        lock_x_position=900,
+        lock_z_position=20,
+        barrel_active=0,
+        barrel_x_position=900,
+        barrel_y_position=50,
+        hinges_gcode=read("Hinge_concealed"),
+        lock_gcode=read("Lock_normal"),
+        barrel_gcode="",
+    )
+    for n in range(1, 11):
+        variables[f"hinge{n}_active"] = int(n == 1)
+        variables[f"hinge{n}_x_position"] = 150 * n
+    return variables
 
 
 class ProgramTests(unittest.TestCase):
@@ -74,6 +96,39 @@ class ProgramTests(unittest.TestCase):
         self.assertTrue(result.issues[-1].warning)
         self.assertEqual(len(result.moves), 1)
 
+    def test_zone_ready_loop(self):
+        result = simulate("\n" * 6 + """o23 do
+    M66 P0 L3 Q1
+    o24 if [#5399 NE -1]
+        o23 break
+    o24 endif
+    (MSG, Zone 1 not ready)
+    M0
+o23 while [1]
+G0 X5""")
+        self.assertFalse(result.complete)
+        self.assertFalse(result.moves)
+        self.assertEqual([(i.line, i.warning) for i in result.issues], [(8, True)])
+        self.assertIn("#5399", result.issues[0].message)
+
+    def test_do_while_and_loop_control(self):
+        moves = self.path("""#1=0
+o23 do
+    #1=[#1+1]
+    o24 if [#1 EQ 1]
+        o23 continue
+    o24 endif
+    G0 X#1
+    o23 break
+o23 while [1]
+o25 do
+    Y3
+o25 while [0]""")
+        self.assertEqual([m.points[-1] for m in moves], [(2, 0, 0), (2, 3, 0)])
+        self.assertEqual(len(self.path("o1 do\nX1\no1 continue\no1 while [0]")), 1)
+        for code in ("o1 do", "o1 while [1]", "o2 break", "o1 do\no2 break\no1 while [0]"):
+            self.assertTrue(any(not i.warning for i in simulate(code).issues))
+
     def test_loop_limit(self):
         result = simulate("O1 while [1]\nX1\nO1 endwhile", budget=12)
         self.assertFalse(result.complete)
@@ -96,24 +151,7 @@ class ProgramTests(unittest.TestCase):
 
         for name, total in [("Hinge_concealed", 46), ("Hinge_entrance", 17), ("Lock_normal", 136)]:
             self.assertEqual(len(self.path(read(name))), total)
-        variables = dict(
-            door_depth=40,
-            door_height=2100,
-            door_width=900,
-            hinge_z_position=20,
-            lock_active=2,
-            lock_x_position=900,
-            lock_z_position=20,
-            barrel_active=0,
-            barrel_x_position=900,
-            barrel_y_position=50,
-            hinges_gcode=read("Hinge_concealed"),
-            lock_gcode=read("Lock_normal"),
-            barrel_gcode="",
-        )
-        for n in range(1, 11):
-            variables[f"hinge{n}_active"] = int(n == 1)
-            variables[f"hinge{n}_x_position"] = 150 * n
+        variables = door_variables(read)
         for name, sign in [("Left", -1), ("Right", 1)]:
             moves = self.path(read(name + " Door G-Code"), variables=variables)
             self.assertEqual(len(moves), 190)

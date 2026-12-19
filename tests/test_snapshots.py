@@ -72,7 +72,7 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(canvas.pan, QPointF())
 
     def test_set_and_reopen(self):
-        program = simulate(SOURCE)
+        program = simulate(SOURCE, fragment=True)
         image = snapshot(program)
         d = DimensionDialog(image, program=program, diameter=15, kind="barrel")
         self.addCleanup(d.close)

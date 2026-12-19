@@ -144,7 +144,7 @@ class TypeEditor(QDialog):
     def create_right_section(self):
         """Create right section with GCode editor"""
         # G-code editor with $ variables support from main_window
-        self.gcode_edit = GCodeEditor(self)
+        self.gcode_edit = GCodeEditor(self, fragment=True)
         self.gcode_edit.simulator.diameter.setValue(self.type_data.get("tool_diameter",DEFAULT_DIAMETER))
         self.gcode_edit.program_changed.connect(self.refresh_images)
         if self.main_window:

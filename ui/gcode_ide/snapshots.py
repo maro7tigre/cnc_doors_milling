@@ -36,7 +36,7 @@ def snapshot(program, diameter=DEFAULT_DIAMETER, view=None, size=SIZE):
 
 @lru_cache(maxsize=24)
 def _cached_program(source, sign, diameter):
-    return simulate(source, sign=sign, diameter=diameter)
+    return simulate(source, fragment=True, sign=sign, diameter=diameter)
 
 
 def profile_program(main, type_data, profile=None):

@@ -30,7 +30,7 @@ class EditorTests(unittest.TestCase):
         self.editor = GCodeEditor()
         self.editor.resize(800, 550)
         self.editor.show()
-        self.editor.setPlainText("N70 G0 X10\nG1 Y10 F100\nX0\n; done")
+        self.editor.setPlainText("N70 G0 X10\nG1 Y10 F100\nX0\nM2 ; done")
         self.editor.sim_button.click()
         self.sim = self.editor.simulator
         self.canvas = self.sim.canvas
@@ -88,10 +88,23 @@ class EditorTests(unittest.TestCase):
         self.assertGreater(self.canvas.width(), 350)
         self.assertGreater(self.editor.viewport().width(), 350)
         self.assertFalse(self.editor.problems.isVisible())
-        self.editor.setPlainText("G1 X1 X2\nG90 G91")
+        self.editor.setPlainText("G0 X1\nG90 G91")
         wait()
         self.assertTrue(self.editor.problems.isVisible())
-        self.editor.issue_menu.actions()[1].trigger()
+        self.editor.issue_menu.actions()[0].trigger()
+        self.assertEqual(self.editor.textCursor().blockNumber(), 1)
+
+    def test_native_cycle_selection(self):
+        if self.editor.program.engine == "Estimate":
+            self.skipTest("LinuxCNC preview unavailable")
+        self.editor.setPlainText("G90\nG81 X5 Z-2 R1 F100\nG80\nM2")
+        wait()
+        self.assertIn("LinuxCNC", self.editor.backend.text())
+        self.assertEqual([m.line for m in self.canvas.moves], [2] * 4)
+        self.editor.reveal(2)
+        self.assertEqual(self.canvas.selected, {2})
+        self.editor.reveal(1)
+        self.click(2.5, 0)
         self.assertEqual(self.editor.textCursor().blockNumber(), 1)
 
     def test_bidirectional(self):
@@ -114,11 +127,19 @@ class EditorTests(unittest.TestCase):
         e.setPlainText("G1 X2 X3\nG90 G91")
         self.assertFalse(self.canvas.moves)
         wait()
-        self.assertEqual(set(e.errors), {1, 2})
-        e.go_to_issue(2)
+        if e.program.engine != "Estimate":
+            self.assertEqual(set(e.errors), {1})
+            self.assertEqual(e.program.issues[0].message, "Multiple x words on one line")
+            e.setPlainText("G0 X2\nG90 G91")
+            wait()
+            self.assertEqual(set(e.errors), {2})
+            e.go_to_issue(1)
+        else:
+            self.assertEqual(set(e.errors), {1, 2})
+            e.go_to_issue(2)
         self.assertEqual(e.textCursor().blockNumber(), 1)
         e.sim_button.click()
-        e.setPlainText("; inserted\nG0 X20")
+        e.setPlainText("; inserted\nG0 X20\nM2")
         wait()
         e.sim_button.click()
         self.assertTrue(self.sim.isVisible())
@@ -128,7 +149,7 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(self.canvas.moves[0].points[-1][0], 20)
 
     def test_overlap_and_points(self):
-        self.editor.setPlainText("X10\nX0\nZ5")
+        self.editor.setPlainText("G0 X10\nX0\nZ5\nM2")
         wait()
         self.click(5, 0)
         self.click(5, 0)

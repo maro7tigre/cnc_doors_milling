@@ -21,6 +21,7 @@ class Program:
     moves: list = field(default_factory=list)
     issues: list = field(default_factory=list)
     complete: bool = True
+    engine: str = "Estimate"
 
 
 @dataclass
@@ -138,9 +139,32 @@ def compile_blocks(source, variables, result):
             # skip a possible motion in that branch.
             first = blocks[stack[-1]].line if stack else line
             result.issues.append(Issue(first, "ELSEIF branches are not simulated", True))
+        # A WHILE with the open DO's label tests the loop at the bottom.
+        if b.action == "WHILE" and stack:
+            top = blocks[stack[-1]]
+            if top.action == "DO" and top.label == b.label:
+                b.action = "DO_TEST"
+                b.target = stack.pop()
+                top.target = index
+                if not b.text:
+                    error("Expected a condition after WHILE")
+                continue
+        if b.action in ("DO", "BREAK", "CONTINUE") and b.text:
+            error("Unexpected text after O-word")
+        if b.action in ("BREAK", "CONTINUE"):
+            for opener in reversed(stack):
+                loop = blocks[opener]
+                if loop.action == "SUB":
+                    break
+                if loop.action in ("DO", "WHILE") and loop.label == b.label:
+                    b.target = opener
+                    break
+            if b.target < 0:
+                error(f"O{b.label} {b.action} needs a matching DO or WHILE loop")
+            continue
         if b.action in ("ELSE", "ENDIF", "ENDWHILE", "ENDREPEAT", "SUB") and b.text:
             error("Unexpected text after O-word")
-        if b.action in CLOSERS.values():
+        if b.action == "DO" or b.action in CLOSERS.values():
             if b.action == "SUB":
                 if b.label in subs:
                     error(f"Duplicate O{b.label} subroutine")
@@ -210,7 +234,9 @@ def words(reader):
 DEFAULT_DIAMETER = 15.0
 
 
-def simulate(source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_DIAMETER):
+def simulate_approximate(
+    source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_DIAMETER
+):
     result = Program()
     machine = Machine()
     params = {"_X_SIGN": sign, 5410: diameter}
@@ -247,7 +273,7 @@ def simulate(source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_D
             reader = Reader(b.text, params)
             op = b.action
             nxt = pc + 1
-            if op in ("IF", "WHILE", "REPEAT"):
+            if op in ("IF", "WHILE", "DO_TEST", "REPEAT"):
                 value = reader.value()
                 if reader.i != len(b.text):
                     raise ValueError("Unexpected text after O-word expression")
@@ -255,8 +281,17 @@ def simulate(source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_D
                     value = round(value)
                     if value > 0:
                         repeats[pc] = value
-                if not value or (op == "REPEAT" and value < 0):
+                if op == "DO_TEST":
+                    if value:
+                        nxt = b.target + 1
+                elif not value or (op == "REPEAT" and value < 0):
                     nxt = b.target + 1
+            elif op in ("BREAK", "CONTINUE"):
+                loop = blocks[b.target]
+                if op == "BREAK":
+                    nxt = loop.target + 1
+                else:
+                    nxt = loop.target if loop.action == "DO" else b.target
             elif op in ("ELSE", "SUB"):
                 nxt = b.target + 1
             elif op == "ENDWHILE":
@@ -293,7 +328,7 @@ def simulate(source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_D
                 )
                 params = outer
                 nxt = caller + 1
-            elif op == "ENDIF":
+            elif op in ("ENDIF", "DO"):
                 pass
             elif op:
                 raise Unsupported(f"O-word {op} is not simulated")
@@ -301,16 +336,24 @@ def simulate(source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_D
                 codes, ms, values = b.literal or words(reader)
                 if b.text.startswith("#<_X_SIGN>="):
                     sign_set = True
-                if any(m >= 98 or m in (66, 72, 73) for m in ms):
+                if 66 in ms:
                     raise Unsupported(
-                        "Custom M-code, external input or state restoration is not simulated"
+                        "M66 needs a machine input. Offline preview cannot determine #5399"
                     )
+                if any(m >= 98 or m in (72, 73) for m in ms):
+                    raise Unsupported("Custom M-code or state restoration is not simulated")
                 move = machine.block(codes, values, warn)
                 if move:
                     mode, path = move
                     points += len(path)
                     result.moves.append(
-                        Move(line, mode, path, tuple(blocks[i].line for i, _, _ in calls), machine.modal[2])
+                        Move(
+                            line,
+                            mode,
+                            path,
+                            tuple(blocks[i].line for i, _, _ in calls),
+                            machine.modal[2],
+                        )
                     )
                 if 2 in ms or 30 in ms:
                     break
@@ -320,3 +363,14 @@ def simulate(source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_D
         result.issues.append(Issue(line, str(exc), isinstance(exc, Unsupported)))
     result.issues = sorted(set(result.issues), key=lambda i: (i.line, i.column, i.message))
     return result
+
+
+def simulate(
+    source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_DIAMETER, fragment=False
+):
+    from .linuxcnc_preview import preview, runtime
+
+    directory = runtime()
+    if directory is not None:
+        return preview(directory, source, variables or {}, sign, diameter, budget, fragment)
+    return simulate_approximate(source, variables, sign=sign, budget=budget, diameter=diameter)

@@ -23,29 +23,31 @@
 
 ## Implementation notes
 
-### LinuxCNC reference and interpretation
+### Native LinuxCNC preview
 
-Reviewed LinuxCNC 2.9.10 at `86cdca76fa2a36274c432caa21952b23c267989a`. The checkout contains source and examples. No installed standalone rs274 interpreter was available. This implementation is a bounded Python preview with a numeric expression reader. It does not invoke LinuxCNC, user M-code programs, Python comments or hardware.
+The editor, profile snapshots and door drawing share `ui/gcode_ide/program.py::simulate`. The native path runs LinuxCNC’s own interpreter in a disposable worker using the same extension as AXIS. The reference build uses [LinuxCNC 2.9.10](https://github.com/LinuxCNC/linuxcnc/tree/86cdca76fa2a36274c432caa21952b23c267989a/src/emc/rs274ngc). The packaged Debian 2.9.4 extension also passed the native fixtures.
 
-| Reference in LinuxCNC | Consequence for this editor |
+| Upstream source | Role |
 | --- | --- |
-| `docs/src/gcode/overview.adoc`, `src/emc/rs274ngc/interp_read.cc` | Case and spacing are insignificant outside comments. Block values use the old parameters before assignments take effect. Operators follow LinuxCNC precedence. |
-| `interp_array.cc`, `interp_check.cc`, overview order of execution | Reject duplicate addresses and conflicting modal codes. Apply units, plane and distance modes before motion regardless of word order. Restrict G53 to absolute rapid or linear motion. Apply M2/M30 after motion. |
-| `docs/src/gcode/g-code.adoc`, `interp_convert.cc`, `interp_arc.cc`, `interp_internal.hh` | Plane order is XY, ZX, YZ. Center modes are independent of endpoint distance mode. Negative R selects the major arc. P adds turns. Use default center-radius tolerances and sample helices with linear third-axis travel. |
-| `docs/src/gcode/o-code.adoc`, `m-code.adoc` | Keep caller-local parameters and global assignments separate. Map repeated and called moves to physical lines. The wizard examples call subroutines declared after M30, so the preview indexes definitions first. Check definition order on the target controller. |
+| `src/emc/rs274ngc/Submakefile`, `rs274ngc_pre.cc` | Interpreter build, initialization, read and execute loop, error storage and retrieval |
+| `interp_read.cc`, `interp_array.cc`, `interp_check.cc`, `interp_namedparams.cc` | Words, expressions, modal groups, parameter lookup and block checks |
+| `interp_o_word.cc`, `interp_execute.cc` | Loop and branch control, subroutines and execution order |
+| `interp_convert.cc`, `interp_arc.cc`, `interp_cycles.cc`, `interp_queue.cc` | Canonical motion, compensation, arcs and canned cycles |
+| `interp_internal.hh`, `rs274ngc_return.hh` and the interpreter call sites | Error macros, return codes, fixed and dynamically formatted messages |
+| `gcodemodule.cc`, `lib/python/rs274/interpret.py`, `src/emc/usr_intf/axis/scripts/axis.py` | Preview callbacks, offsets, rotation, arc sampling, error threshold and `gcode.strerror` |
+| `src/emc/sai/driver.cc`, `src/emc/tooldata/tooldata_mmap.cc` | Standalone tool table initialization in a private home directory |
 
-The shared editor serves type, profile and door templates, generated edit dialogs and read-only generated cards. The file preview dialog now uses it too. Template defaults and the application's dollar-variable snapshot are expanded for analysis only. Text generation, saving and exporting use the original pipeline.
+### Interpretation and limits
 
-### Scope and assumptions
-
-- Starts in G0 G17 G21 G90 G91.1 G94 with block deletion off. Tracks modal G0–G3, G80 cancellation, G20/G21, G17–G19, G90/G91, G90.1/G91.1, G52 and G53. XYZ coordinates are displayed in mm. The first move may start somewhere different on a real machine.
-- Handles numbered and named parameters, arithmetic, comparisons, logic, common math functions, IF/ELSE, WHILE, REPEAT and in-file SUB/CALL with up to 30 arguments. Standalone profiles assume the selected X direction (right by default). Tool diameter #5410 defaults to 15 mm and follows the simulator diameter field. The lock example uses this value to determine its pass count. No tool table, fixture database or INI overrides are loaded.
-- The static check covers delimiters, comments, control structure and literal blocks. Dynamic values and geometry are checked along the executed path. Partial and incomplete templates are allowed. A clean result does not certify LinuxCNC acceptance. Indirect parameters, some functions, advanced O-word constructs, external calls, probing, cycles, splines, threading, rotary/auxiliary axes, reference returns and other unsupported operations can stop the preview.
-- Limits include 50,000 executed blocks, 150,000 sampled points, 12,000 segments per arc and 10 call levels. The editor debounces analysis for 160 ms and discards superseded revisions. Diagnostics navigation and underlines cover the first 300 issues. The gutter also identifies later affected lines.
-- The door drawing uses profile-local feed geometry anchored at the configured positions, clipped to each panel. A 10,000-block budget applies per profile. This view omits inter-profile travel and material removal. Tool compensation, collisions, acceleration, spindle state, axis limits and machine-specific behavior need separate checks.
+- Only the preview copy receives template values. Each expanded line maps back to its original editor block. The worker uses physical sequence numbers from `next_line`, including repeated moves and cycles. AXIS does not supply a caller stack. Selecting a subroutine body highlights its executed motions.
+- The worker reports the first error returned above `gcode.MIN_ERROR` using `gcode.strerror` verbatim. It retains prior geometry. Branches skipped by LinuxCNC receive no extra static diagnostics. App warnings and resource limits are separate. Syntax colors still come from Qt.
+- The preview uses metric XYZ, three spindles, zero initial offsets, block deletion off and a private parameter file. Simulated tools 1–99 all use the selected diameter and zero length offset. Standalone profiles receive `#<_x_sign>` and a trailing M2 unless percent-delimited. Full programs use their own termination. AXIS coordinates are converted from inches to mm.
+- M66 uses simulated input. Branch choices, probe results and tool data can differ on the controller. No live INI, HAL, remaps, external subroutine library or machine tool table is supplied. Embedded Python, log writes and machine parameter references are blocked. Use trusted input. Process isolation and resource limits do not constitute a security sandbox.
+- Each worker has a temporary directory, two CPU seconds, four wall seconds, 512 MiB address space and a 24 MiB per-file limit. The drawing allows 50,000 moves (10,000 for door strips), 250,000 sampled endpoints and 100 turns per arc. The editor debounces edits and discards stale results.
+- Without the native extension the toolbar shows **Estimate**. The fallback handles a limited subset of modal motion, expressions and control flow. It cannot validate LinuxCNC programs. Native errors never trigger fallback.
 
 ### Verification
 
-Run `python -m unittest discover -s tests -v` with the application's dependencies. The widget suite uses Qt's offscreen platform. The fixtures cover both door orientations, all three profile examples, source mapping, modal changes, arc geometry, error recovery, playback, read-only selection, undo, stale results and door rendering.
+Run `QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v` after [installing the interpreter](README.md#enable-linuxcnc-validation). The native fixtures cover read and execution errors, do/while with M66, cycles, three arc planes, program endings, tool changes, source mapping and both door orientations. The widget suite exercises selection, undo, stale results, snapshots and playback.
 
-Also exercised LinuxCNC's `nc_files/3dtest.ngc`, `arcspiral.ngc` and `3D_Chips.ngc` (50, 1,005 and 4,684 moves). The five-axis `cone.ngc` stopped at G28. These are input smoke tests. No machine execution or numerical comparison against a running controller was performed.
+With the reference build, upstream `nc_files/3dtest.ngc`, `arcspiral.ngc` and `3D_Chips.ngc` produced 50, 1,005 and 4,684 moves. The five-axis `cone.ngc` stopped on line 25 at the unsupported B axis. Verify final files with the intended controller configuration before cutting. The display cannot check machine limits, collisions or safe execution.

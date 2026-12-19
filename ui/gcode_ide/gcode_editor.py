@@ -5,7 +5,7 @@ LinuxCNC-aware G-code editor with syntax highlighting, line numbers,
 error indication, and Python template variable support ({var:default}, {$var}).
 """
 
-from PySide6.QtWidgets import (QPlainTextEdit, QWidget, QTextEdit, QToolTip, QToolButton, QHBoxLayout, QMenu, QSizePolicy)
+from PySide6.QtWidgets import (QPlainTextEdit, QWidget, QLabel, QTextEdit, QToolTip, QToolButton, QHBoxLayout, QMenu, QSizePolicy)
 from PySide6.QtGui import QShortcut, QKeySequence, QColor, QFont, QSyntaxHighlighter, QTextCursor, QPainter, QPalette, QTextCharFormat, QTextFormat
 from PySide6.QtCore import QSize, Qt, Signal, QTimer, QObject, QRunnable, QThreadPool
 import re
@@ -519,17 +519,20 @@ class _AnalysisSignals(QObject):
 
 
 class _Analysis(QRunnable):
-    def __init__(self, revision, source, variables, diameter):
+    def __init__(self, revision, source, variables, diameter, fragment):
         super().__init__()
         self.revision = revision
         self.source = source
+        self.fragment = fragment
         self.diameter = diameter
         self.variables = variables
         self.signals = _AnalysisSignals()
 
     def run(self):
         sign = -1 if self.variables.get("orientation") == "left" else 1
-        result = simulate(self.source, self.variables, sign=sign, diameter=self.diameter)
+        result = simulate(
+            self.source, self.variables, sign=sign, diameter=self.diameter, fragment=self.fragment
+        )
         self.signals.finished.emit(self.revision, result)
 
 
@@ -551,7 +554,7 @@ class GCodeEditor(QPlainTextEdit):
     variables_changed = Signal(list)
     program_changed = Signal(object)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, fragment=False):
         super().__init__(parent)
         self.module = parent
         self.lineNumberArea = LineNumberArea(self)
@@ -585,6 +588,7 @@ class GCodeEditor(QPlainTextEdit):
         font.setStyleHint(QFont.Monospace)
         self.setFont(font)
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)
+        self.fragment = fragment
         self.program = Program()
         self.revision_id = 0
         self.analysis_timer = QTimer(self)
@@ -642,6 +646,9 @@ class GCodeEditor(QPlainTextEdit):
         self.help_button.setToolTip("Show available $ variables")
         layout.addWidget(self.help_button)
         layout.addStretch()
+        self.backend = QLabel()
+        self.backend.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        layout.addWidget(self.backend)
         self.problems = QToolButton()
         self.problems.setPopupMode(QToolButton.InstantPopup)
         self.issue_menu = QMenu(self.problems)
@@ -734,6 +741,7 @@ class GCodeEditor(QPlainTextEdit):
 
     def schedule_analysis(self):
         self.revision_id += 1
+        self.backend.clear()
         self.analysis_timer.start(160)
         if self.program.moves or self.program.issues:
             self.program = Program()
@@ -745,7 +753,7 @@ class GCodeEditor(QPlainTextEdit):
 
     def analyze(self):
         task = _Analysis(self.revision_id, self.toPlainText(), dict(self.dollar_variables_info),
-                         self.simulator.diameter.value())
+                         self.simulator.diameter.value(), self.fragment)
         task.signals.finished.connect(self.apply_program, Qt.QueuedConnection)
         QThreadPool.globalInstance().start(task)
 
@@ -753,6 +761,13 @@ class GCodeEditor(QPlainTextEdit):
         if revision != self.revision_id:
             return
         self.program = result
+        estimate = result.engine == "Estimate"
+        self.backend.setText(result.engine)
+        self.backend.setStyleSheet("color:#efbe79" if estimate else "color:#a9bdd2")
+        self.backend.setToolTip(
+            "LinuxCNC unavailable. Geometry and diagnostics are approximate. Install linuxcnc-uspace."
+            if estimate else "AXIS offline interpreter · XYZ · simulated tools and input signals"
+        )
         self.program_changed.emit(result)
         errors = {}
         self.warning_lines = {i.line for i in result.issues if i.warning}
@@ -773,7 +788,8 @@ class GCodeEditor(QPlainTextEdit):
             level = "Warning" if issue.warning else "Error"
             errors.setdefault(issue.line, []).append((issue.message, level, issue.column))
             if index <= 300:
-                action = self.issue_menu.addAction(f"L{issue.line}   {level} — {issue.message}")
+                message = issue.message.replace("&", "&&")
+                action = self.issue_menu.addAction(f"L{issue.line}   {level} — {message}")
                 action.triggered.connect(lambda checked=False, n=index: self.go_to_issue(n))
         self.problems.setToolTip(summary + " — select an issue to jump to its line")
         self.setErrors(errors)
