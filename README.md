@@ -25,6 +25,8 @@ A PySide6 desktop application for generating CNC G-code files for **door manufac
 
 - Python 3.8 or higher
 
+The offline Mortise Studio editor uses Qt WebEngine included in the full PySide6 package. An Essentials-only installation can still use the manual editor.
+
 ### Setup
 
 1. Clone the repository:
@@ -63,6 +65,8 @@ A PySide6 desktop application for generating CNC G-code files for **door manufac
 ### Workflow
 
 1. **Profile Selection tab**
+   - Open a hinge or lock profile and choose **New in Mortise Studio** beside the type strip to draw a new type. For a saved type, edit it and choose **Design in Mortise Studio** on the Profile tab.
+   - Use **Apply to Type**, review the simulation and click **OK**. Save the profile and set to keep the editable drawing. [Drawing tools and machining assumptions](ui/mortise/Guide.md) · [Integration plan](MORTISE_STUDIO_PLAN.md)
    - Create hinge, lock, and barrel types with G-code templates and variable definitions
    - Create profiles under each type with specific values
    - Select one active profile per component category — at least one is required before the Door Setup tab enables

@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Mortise Studio · New hardware type</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #282a36;
+        color: #ffffff;
+        font:
+          14px/1.45 system-ui,
+          sans-serif;
+        --accent: #bb86fc;
+        --line: #50546d;
+        --mut: #bdbdc0;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        border: 1px solid var(--line);
+        background: #1d1f28;
+        border-radius: 4px;
+        padding: 8px 11px;
+        min-width: 0;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        font-weight: 550;
+        white-space: nowrap;
+        font-size: 13px;
+      }
+      button:hover {
+        background: #000000;
+        border-color: #9965da;
+      }
+      button:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      button:focus-visible,
+      input:focus,
+      select:focus {
+        outline: 2px solid #bb86fc;
+        outline-offset: 1px;
+      }
+      .primary {
+        background: var(--accent);
+        color: #1d1f28;
+        border-color: var(--accent);
+      }
+      .primary:hover {
+        background: #cfabff;
+      }
+      .row,
+      header,
+      .seg,
+      .bar,
+      .tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .between,
+      header,
+      .bar {
+        justify-content: space-between;
+      }
+      .wrap,
+      .bar,
+      .tools {
+        flex-wrap: wrap;
+      }
+      .seg {
+        padding: 3px;
+        border-radius: 4px;
+        background: #1d1f28;
+        gap: 2px;
+      }
+      .seg button {
+        flex: 1;
+        padding: 6px 11px;
+        border: 0;
+        background: transparent;
+        color: #bdbdc0;
+      }
+      .seg .on {
+        color: #000000;
+        background: #8b95c0;
+        box-shadow: 0 1px 3px #192b2626;
+      }
+      header {
+        padding: 0 3%;
+        height: 56px;
+        background: #1d1f28;
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font-size: 19px;
+        font-weight: 750;
+        letter-spacing: -0.7px;
+        gap: 11px;
+      }
+      .mark {
+        width: 30px;
+        height: 32px;
+        border: 6px solid #bb86fc;
+        display: grid;
+        place-items: center;
+        border-radius: 4px;
+        transform: rotate(-9deg);
+      }
+      .mark:before {
+        content: "";
+        width: 7px;
+        height: 14px;
+        background: #bb86fc;
+        border-radius: 5px;
+      }
+      .badge {
+        padding: 5px 9px;
+        font: 11px monospace;
+        letter-spacing: 1.1px;
+        border-radius: 4px;
+        background: #44475c;
+        color: #ddc2ff;
+      }
+      .ghost {
+        background: transparent;
+        border-color: transparent;
+      }
+      .tiny {
+        font: 12px monospace;
+      }
+      .muted,
+      small,
+      p {
+        font-size: 12px;
+        color: var(--mut);
+      }
+      p {
+        margin: 5px 0 0;
+      }
+      main {
+        max-width: 1600px;
+        margin: auto;
+        padding: 12px 2%;
+      }
+      .intro {
+        margin-bottom: 15px;
+      }
+      #name {
+        font-size: 22px;
+        letter-spacing: -0.8px;
+        font-weight: 680;
+        padding: 0 5px;
+        margin-left: -5px;
+        border: 1px solid transparent;
+        background: transparent;
+        width: 100%;
+        max-width: 450px;
+      }
+      #name:hover,
+      #name:focus {
+        background: #1d1f28;
+        border-color: var(--line);
+      }
+      .cap {
+        font:
+          600 11px/1.4 ui-monospace,
+          monospace;
+        text-transform: uppercase;
+        letter-spacing: 1.1px;
+        color: var(--mut);
+      }
+      .desk {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 324px;
+        align-items: start;
+        gap: 16px;
+      }
+      .panel {
+        background: #1d1f28;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        overflow: hidden;
+        min-width: 0;
+      }
+      .bar {
+        padding: 9px 12px;
+      }
+      .tools {
+        padding: 7px 10px;
+        border-top: 1px solid #44475c;
+        gap: 5px;
+      }
+      .tools button {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 10px;
+        border-color: transparent;
+      }
+      .tools .on,
+      .on.choice {
+        background: #403153;
+        color: #e1caff;
+        border-color: #bb86fc;
+      }
+      .tools svg {
+        height: 18px;
+        width: 20px;
+      }
+      .tools .exact {
+        border-color: var(--line);
+        margin-left: auto;
+      }
+      .board {
+        background: #1d1f28;
+        color: white;
+        position: relative;
+        overflow: hidden;
+      }
+      .hud,
+      .bottom {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        pointer-events: none;
+        color: #bdbdc0;
+        font: 12px monospace;
+      }
+      .hud {
+        top: 13px;
+      }
+      .bottom {
+        bottom: 14px;
+      }
+      .hud button,
+      .bottom button {
+        pointer-events: auto;
+        background: #282a36;
+        color: #ddc2ff;
+        border-color: #6f779a;
+        padding: 5px 9px;
+      }
+      .hud .row {
+        gap: 4px;
+      }
+      .hud button:hover,
+      .bottom button:hover {
+        background: #44475c;
+      }
+      #drawing {
+        display: block;
+        width: 100%;
+        height: clamp(370px, 50vh, 620px);
+        touch-action: none;
+        user-select: none;
+      }
+      .board .tip {
+        padding: 7px 13px;
+        border-radius: 4px;
+        color: #ffc074;
+        background: #282a36;
+      }
+      .pad {
+        padding: 16px;
+      }
+      .rule {
+        height: 1px;
+        background: #44475c;
+        margin: 15px 0;
+      }
+      h2 {
+        font-size: 15px;
+        letter-spacing: -0.2px;
+        margin: 0;
+      }
+      h3 {
+        font-size: 13px;
+        margin: 0;
+      }
+      label {
+        display: block;
+        min-width: 0;
+        color: #bdbdc0;
+        font-size: 12px;
+      }
+      label input,
+      label select {
+        width: 100%;
+        margin-top: 4px;
+        font-size: 14px;
+        color: #ffffff;
+        padding: 7px 8px;
+        font-variant-numeric: tabular-nums;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .grid .full {
+        grid-column: 1/-1;
+      }
+      .small {
+        padding: 5px 9px;
+        font-size: 12px;
+      }
+      .card {
+        width: 100%;
+        text-align: left;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+        padding: 8px;
+      }
+      .card b {
+        flex: 1;
+        text-overflow: ellipsis;
+        overflow: hidden;
+      }
+      .card.on {
+        background: #403153;
+        border-color: #bb86fc;
+      }
+      .swatch {
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+      }
+      .stack {
+        max-height: 192px;
+        overflow: auto;
+      }
+      .ghost.red {
+        color: #ff779a;
+      }
+      #status {
+        padding: 13px 16px;
+        font-size: 13px;
+        background: #173633;
+        color: #67efad;
+      }
+      #status.bad {
+        background: #442f29;
+        color: #ffb474;
+      }
+      #status.info {
+        background: #303347;
+        color: #ccd1ee;
+      }
+      #depth {
+        width: 100%;
+        height: 148px;
+        touch-action: none;
+        user-select: none;
+        display: block;
+      }
+      .hint {
+        color: #d8ddfa;
+        background: #303347;
+        border-radius: 4px;
+        padding: 12px;
+        font-size: 13px;
+        margin-top: 12px;
+      }
+      .hint b {
+        color: var(--accent);
+      }
+      #playbar {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      input[type="range"] {
+        accent-color: var(--accent);
+        flex: 1;
+      }
+      details summary {
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .subhead {
+        border-bottom: 1px solid var(--line);
+      }
+      .out {
+        margin-top: 14px;
+      }
+      .out summary {
+        padding: 14px 16px;
+      }
+      #code {
+        max-height: 430px;
+        overflow: auto;
+        background: #1d1f28;
+        color: #ffffff;
+        font: 13px/1.75 monospace;
+        padding: 10px 0;
+      }
+      #code div {
+        white-space: pre;
+        padding: 0 14px;
+        cursor: pointer;
+      }
+      #code div:hover,
+      #code div.current {
+        background: #44475c;
+      }
+      #code i {
+        display: inline-block;
+        font-style: normal;
+        color: #8b95c0;
+        width: 48px;
+      }
+      #code b {
+        color: #00c4fe;
+      }
+      #code em {
+        font-style: normal;
+        color: #ffc97a;
+      }
+      #code .comment {
+        color: #bdbdc0;
+      }
+      #codeInfo {
+        padding: 0 16px 10px;
+      }
+      .spread {
+        display: flex;
+        gap: 5px;
+      }
+      .spread > * {
+        flex: 1;
+      }
+      .count {
+        background: #44475c;
+        font: 12px monospace;
+        padding: 4px 8px;
+        border-radius: 5px;
+      }
+      footer {
+        font-size: 12px;
+        color: #bdbdc0;
+        margin: 14px 0;
+      }
+      .numbers {
+        padding: 10px 0;
+        display: grid;
+        gap: 6px;
+        grid-template-columns: 20px 1fr 1fr 27px;
+        align-items: center;
+        max-height: 190px;
+        overflow: auto;
+      }
+      .numbers input,
+      .numbers button {
+        padding: 5px;
+        font-size: 13px;
+      }
+      .tools .sep {
+        height: 20px;
+        border-right: 1px solid var(--line);
+        margin: 0 4px;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        width: 420px;
+        max-width: 94vw;
+        padding: 22px;
+        color: inherit;
+      }
+      dialog::backdrop {
+        background: #0c252b88;
+      }
+      #addType {
+        width: 100%;
+        margin-top: 12px;
+      }
+      #pointList {
+        width: 100%;
+        height: 110px;
+        resize: vertical;
+        font: 14px monospace;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 10px;
+      }
+      #inline {
+        color: #ff779a;
+      }
+      .toolcap {
+        font: 12px monospace;
+        color: #00c4fe;
+      }
+      .canvasLabel {
+        cursor: move;
+      }
+      .handle {
+        cursor: grab;
+      }
+      .handle:hover {
+        stroke: white;
+        stroke-width: 3;
+      }
+      .check {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .check input {
+        width: auto;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+      [hidden] {
+        display: none !important;
+      }
+
+      :root {
+        color-scheme: dark;
+      }
+      button {
+        color: var(--accent);
+        border-color: #6f779a;
+      }
+      .seg {
+        padding: 0;
+        gap: 0;
+      }
+      .seg button {
+        border: 1px solid #6f779a;
+        border-radius: 0;
+      }
+      .seg button:first-child {
+        border-radius: 4px 0 0 4px;
+      }
+      .seg button:last-child {
+        border-radius: 0 4px 4px 0;
+      }
+      .seg button:hover:not(.on) {
+        background: #44475c;
+        color: white;
+      }
+      .tools button:not(.on) {
+        color: #d5d8ef;
+      }
+      .card {
+        color: white;
+        background: #282a36;
+      }
+      .card.on {
+        background: #403153;
+        border-color: #bb86fc;
+      }
+      .panel,
+      dialog {
+        border-color: #6f779a;
+      }
+      dialog {
+        background: #282a36;
+      }
+      #depth {
+        background: #1d1f28;
+      }
+      #depth [data-shape] {
+        cursor: pointer;
+      }
+      #depth [data-active] {
+        cursor: ns-resize;
+      }
+      #depthlabel {
+        color: #ffc074;
+      }
+      .bar,
+      .tools,
+      .pad,
+      .out {
+        background: #282a36;
+      }
+      #name {
+        color: white;
+      }
+      #pointList {
+        background: #1d1f28;
+        color: white;
+      }
+      @media (max-width: 1030px) {
+        .desk {
+          grid-template-columns: minmax(0, 1fr) 285px;
+          gap: 10px;
+        }
+        main {
+          padding: 14px;
+        }
+        .tools button {
+          padding: 6px;
+        }
+        .tools .sep {
+          display: none;
+        }
+        .bar {
+          padding: 10px;
+        }
+        .pad {
+          padding: 13px;
+        }
+        .badge {
+          display: none;
+        }
+        .tools .exact {
+          margin-left: 0;
+        }
+        .brand {
+          font-size: 17px;
+        }
+        .bottom {
+          font-size: 11px;
+        }
+        #drawing {
+          height: 390px;
+        }
+      }
+      @media (max-width: 800px) {
+        .desk {
+          display: flex;
+          flex-direction: column;
+        }
+        .desk > *,
+        article {
+          width: 100%;
+        }
+        .intro {
+          gap: 10px;
+        }
+        header {
+          height: auto;
+          flex-wrap: wrap;
+          padding: 12px;
+        }
+        .brand {
+          font-size: 16px;
+        }
+        header button {
+          padding: 6px 8px;
+        }
+        #name {
+          font-size: 22px;
+        }
+        .seg button {
+          padding: 6px 9px;
+        }
+        .hud,
+        .bottom {
+          left: 8px;
+          right: 8px;
+          font-size: 10px;
+        }
+        #drawing {
+          height: 340px;
+        }
+        .tools {
+          padding: 8px;
+        }
+        .tools button {
+          font-size: 12px;
+        }
+        .tools svg {
+          width: 16px;
+        }
+        .grid {
+          grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+        }
+        .bottom .tip {
+          padding: 6px;
+        }
+        .readout {
+          display: none;
+        }
+        .mark {
+          width: 24px;
+          height: 27px;
+        }
+        .mark:before {
+          height: 10px;
+        }
+        header .row {
+          gap: 5px;
+        }
+        .bar .row {
+          flex-wrap: wrap;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="row between intro wrap">
+        <div>
+          <div class="cap">
+            Hardware type &nbsp; / &nbsp; <span id="meta">Hinge</span>
+          </div>
+          <input
+            id="name"
+            aria-label="Type name"
+            value="Untitled hinge"
+            maxlength="55"
+            placeholder="Name this type"
+          />
+        </div>
+        <div class="row wrap">
+          <small>Preview hand</small>
+          <div class="seg" id="hand"></div>
+        </div>
+      </div>
+      <div class="desk">
+        <article>
+          <div class="panel">
+            <div class="bar">
+              <div id="views" class="seg"></div>
+              <div class="row">
+                <span class="toolcap" id="diameter"></span
+                ><button class="small" id="undo" title="Undo (Ctrl Z)">
+                  ↶ Undo</button
+                ><button class="small" id="redo" title="Redo">↷</button>
+              </div>
+            </div>
+            <div id="tools" class="tools"></div>
+            <div class="board">
+              <svg id="drawing" xmlns="http://www.w3.org/2000/svg"></svg>
+              <div class="hud">
+                <span id="hud"></span>
+                <div class="row">
+                  <button id="minus" aria-label="Zoom out">−</button
+                  ><button id="fit">Fit</button
+                  ><button id="plus" aria-label="Zoom in">+</button>
+                </div>
+              </div>
+              <div class="bottom">
+                <span class="tip" id="tip"></span>
+                <div class="row" id="pending" hidden>
+                  <button id="finish">Finish path</button
+                  ><button id="cancel">Cancel</button>
+                </div>
+                <span class="readout" id="xy"></span>
+              </div>
+            </div>
+            <div id="playbar" class="row" hidden>
+              <button id="play">▶ Play</button
+              ><input type="range" min="1" id="scrub" aria-label="Move" /><span
+                class="tiny"
+                id="counter"
+              ></span>
+            </div>
+            <div class="bar" style="padding-bottom: 0">
+              <span class="cap">Side view · depth &nbsp; / &nbsp; X–Y</span
+              ><small id="depthlabel">From edge surface</small>
+            </div>
+            <svg id="depth" xmlns="http://www.w3.org/2000/svg"></svg>
+            <div id="status" role="status" class="info"></div>
+          </div>
+          <details id="output" class="panel out">
+            <summary id="summary">G-code</summary>
+            <div class="bar">
+              <div id="formats" class="seg"></div>
+              <div class="row">
+                <button id="copy" class="small">Copy</button>
+              </div>
+            </div>
+            <div id="codeInfo" class="muted"></div>
+            <div id="code"></div>
+          </details>
+        </article>
+        <aside class="panel pad">
+          <div class="row between">
+            <h2>Cut sequence</h2>
+            <span id="count" class="count">0</span>
+          </div>
+          <div id="list" class="stack"></div>
+          <div id="properties"></div>
+          <div class="rule"></div>
+          <details id="settings" open>
+            <summary>Stock & machining</summary>
+            <div id="machine"></div>
+          </details>
+        </aside>
+      </div>
+      <footer>
+        Review only · All dimensions in mm · Profile fragments require a
+        positioned tool and 20 mm of clearance. Verify the assembled job in
+        LinuxCNC before machining.
+      </footer>
+    </main>
+    <dialog id="add">
+      <form id="newCut">
+        <div class="row between">
+          <h2>Add by dimensions</h2>
+          <button type="button" id="close" class="ghost">✕</button>
+        </div>
+        <select id="addType" aria-label="New cut shape"></select>
+        <div id="exact"></div>
+        <p id="inline"></p>
+        <div class="rule"></div>
+        <button class="primary" style="width: 100%">Add cut to drawing</button>
+      </form>
+    </dialog>
+    <script src="engine.js"></script>
+    <script src="ui.js"></script>
+    <script src="controls.js"></script>
+  </body>
+</html>

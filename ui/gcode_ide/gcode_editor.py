@@ -1030,7 +1030,7 @@ class GCodeEditor(QPlainTextEdit):
         self.schedule_analysis()
         text = self.toPlainText()
         # Match {LETTER+DIGITS} with optional :default — the template convention
-        pattern = r'\{([A-Z]\d+)(?::([0-9.]+))?\}'
+        pattern = r'\{([A-Z]\d+)(?::([-+]?[0-9.]+))?\}'
         matches = re.findall(pattern, text)
 
         new_variables = []

@@ -15,6 +15,7 @@ from ..widgets.simple_widgets import ClickableImageLabel, PlaceholderPixmap
 from ..gcode_ide import GCodeEditor
 from ..gcode_ide.program import DEFAULT_DIAMETER
 from ..gcode_ide.snapshots import snapshot, thumbnail, uploaded, show_warning
+from ..mortise import MortiseStudio, fingerprint
 from .dimensions import DimensionDialog, annotated_image
 
 
@@ -31,6 +32,9 @@ class TypeEditor(QDialog):
         self.image_path = type_data.get("image") if type_data else None
         self.preview_path = type_data.get("preview") if type_data else None
         self.dimensions = self.type_data.get("dimensions")
+        self.studio = self.type_data.get("mortise_studio") or {}
+        if not isinstance(self.studio, dict):
+            self.studio = {}
         self.is_editing = bool(type_data)
         self.original_name = type_data.get("name") if type_data else None
         
@@ -107,6 +111,16 @@ class TypeEditor(QDialog):
         left_layout.addWidget(ThemedLabel("Type Name:"))
         self.name_edit = ThemedLineEdit()
         left_layout.addWidget(self.name_edit)
+        if self.profile_type in ("hinge", "lock"):
+            self.studio_button = QToolButton()
+            self.studio_button.setText("Design in Mortise Studio…")
+            self.studio_button.setToolTip("Draw pockets, slots, holes and grooves to generate a type")
+            self.studio_button.setStyleSheet(
+                "QToolButton {color:#ddc2ff; background:#403153; border:1px solid #bb86fc;"
+                "border-radius:4px; padding:7px 12px;} QToolButton:hover {background:#55406e;}"
+            )
+            self.studio_button.clicked.connect(self.open_studio)
+            left_layout.addWidget(self.studio_button)
         
         left_layout.addSpacing(20)
         
@@ -236,6 +250,55 @@ class TypeEditor(QDialog):
         else:
             thumbnail(self.preview_label,preview)
 
+    def open_studio(self):
+        try:
+            dialog = MortiseStudio(
+                self, self.profile_type, self.name_edit.text().strip(),
+                self.gcode_edit.simulator.diameter.value(), self.studio.get("drawing")
+            )
+        except ImportError as exc:
+            QMessageBox.warning(self, "Mortise Studio requires Qt WebEngine",
+                                f"Install the full PySide6 package in this environment.\n{exc}")
+            return
+        try:
+            dialog.confirm_source = self.confirm_source
+            if dialog.exec() != QDialog.Accepted:
+                return False
+            self.apply_design(dialog.result_data)
+            return True
+        finally:
+            dialog.deleteLater()
+
+    def confirm_source(self, source):
+        current = self.gcode_edit.toPlainText()
+        if current.strip() and current != source:
+            manual = self.studio.get("source_sha256") != fingerprint(current)
+            warning = ("The drawing does not include manual G-code edits. "
+                       if manual else "")
+            warning += ("Replace the editor contents with this drawing? "
+                        "Check existing profiles before machining. Reordered cuts can change "
+                        "the meaning of saved L values. Review any dimension images too.")
+            return QMessageBox.question(
+                self, "Replace type G-code?", warning,
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            ) == QMessageBox.Yes
+        return True
+
+    def apply_design(self, result):
+        current = self.gcode_edit.toPlainText()
+        source = result["source"]
+        drawing = result["drawing"]
+        design = drawing["design"]
+        self.studio = {"drawing": drawing, "source_sha256": fingerprint(source)}
+        self.name_edit.setText(design["name"].strip())
+        self.gcode_edit.simulator.diameter.setValue(design["dia"])
+        if current != source:
+            cursor = self.gcode_edit.textCursor()
+            cursor.select(cursor.SelectionType.Document)
+            cursor.insertText(source)
+            self.gcode_edit.reveal(1)
+        self.tabs.setCurrentWidget(self.gcode_edit.simulator)
+
     def set_dimensions(self):
         sim = self.gcode_edit.simulator
         base = snapshot(self.gcode_edit.program,sim.diameter.value(),sim.canvas)
@@ -348,6 +411,9 @@ class TypeEditor(QDialog):
             "variables": self.gcode_edit.getVariables()
         }
         
+        if self.studio:
+            type_data["mortise_studio"] = self.studio
+
         # Remove old type if name changed
         if self.is_editing and self.original_name and self.original_name != name:
             if self.profile_type == "hinge":

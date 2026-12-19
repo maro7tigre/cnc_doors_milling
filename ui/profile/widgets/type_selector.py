@@ -4,7 +4,7 @@ Type Selector Widget
 Horizontal scrollable type selector with selection state preservation.
 """
 
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QDialog, QMessageBox
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QDialog, QMessageBox, QToolButton
 from PySide6.QtCore import Signal, Qt
 from ...widgets.themed_widgets import ThemedLabel, ThemedScrollArea
 from .type_item import TypeItem
@@ -42,7 +42,19 @@ class TypeSelector(QWidget):
         # Title
         title = ThemedLabel(f"{self.profile_type.capitalize()} Types")
         title.setStyleSheet("QLabel { font-weight: bold; padding: 5px; }")
-        layout.addWidget(title)
+        header = QHBoxLayout()
+        header.addWidget(title)
+        header.addStretch()
+        if self.profile_type in ("hinge", "lock"):
+            self.new_design = QToolButton()
+            self.new_design.setText("New in Mortise Studio…")
+            self.new_design.setStyleSheet(
+                "QToolButton {color:#ddc2ff; background:#403153; border:1px solid #bb86fc;"
+                "border-radius:4px; padding:5px 10px;} QToolButton:hover {background:#55406e;}"
+            )
+            self.new_design.clicked.connect(lambda: self.add_new_type(studio=True))
+            header.addWidget(self.new_design)
+        layout.addLayout(header)
         
         # Scroll area
         scroll = ThemedScrollArea()
@@ -137,13 +149,18 @@ class TypeSelector(QWidget):
             self.type_items[name].set_selected(True)
             self.type_selected.emit(self.types[name])
     
-    def add_new_type(self):
+    def add_new_type(self, *_, studio=False):
         """Create new type"""
         dialog = TypeEditor(self.profile_type, parent=self)
-        if dialog.exec_() == QDialog.Accepted:
-            # Refresh from main_window after dialog closes
-            self.refresh_from_main_window()
-            self.types_modified.emit()
+        try:
+            if studio and not dialog.open_studio():
+                return
+            if dialog.exec() == QDialog.Accepted:
+                self.refresh_from_main_window()
+                self.types_modified.emit()
+                self.on_type_clicked(dialog.name_edit.text().strip())
+        finally:
+            dialog.deleteLater()
     
     def edit_type(self, name):
         """Edit existing type"""
