@@ -5,8 +5,11 @@ Profile editor with proper scaling type preview that maintains aspect ratio.
 Now with relative path support for images within the profiles directory.
 """
 
-from PySide6.QtWidgets import QDialog, QWidget, QHBoxLayout, QVBoxLayout, QDialogButtonBox, QMessageBox, QFileDialog
-from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QWidget, QHBoxLayout, QVBoxLayout, QDialogButtonBox, QMessageBox, QFileDialog, QToolButton
+from PySide6.QtCore import Qt, QTimer
+from ..gcode_ide.snapshots import snapshot, thumbnail, uploaded, show_warning, profile_program
+from ..gcode_ide.program import DEFAULT_DIAMETER
+from .dimensions import DimensionDialog, annotated_image
 from PySide6.QtGui import QPixmap
 import os
 
@@ -28,6 +31,13 @@ class ProfileEditor(QDialog):
         self.profile_data = profile_data or {}
         self.main_window = self.find_main_window(parent)
         self.current_type = None
+        self.drawings = {}
+        if self.profile_data.get("dimensions"):
+            self.drawings[self.profile_data.get("type")] = self.profile_data["dimensions"]
+        self.refresh_timer = QTimer(self)
+        self.refresh_timer.setSingleShot(True)
+        self.refresh_timer.setInterval(180)
+        self.refresh_timer.timeout.connect(self.refresh_preview)
         self.profile_image_path = profile_data.get("image") if profile_data else None
         self.is_editing = bool(profile_data)
         self.original_name = profile_data.get("name") if profile_data else None
@@ -55,6 +65,7 @@ class ProfileEditor(QDialog):
                            Qt.WindowCloseButtonHint)
         
         self.setStyleSheet("""
+            ProfileEditor QLabel {color:#dbe5f7;}
             ProfileEditor {
                 background-color: #282a36;
                 color: #ffffff;
@@ -138,9 +149,19 @@ class ProfileEditor(QDialog):
         middle_layout = QVBoxLayout(middle_widget)
         
         # Title
-        title_label = ThemedLabel("Type Preview:")
+        title_label = ThemedLabel("Dimension preview")
         title_label.setStyleSheet("QLabel { font-weight: bold; padding: 5px; }")
-        middle_layout.addWidget(title_label)
+        header = QHBoxLayout()
+        header.addWidget(title_label)
+        header.addStretch()
+        self.set_button = QToolButton()
+        self.set_button.setText("Set…")
+        self.set_button.setStyleSheet("QToolButton {color:#86ead4; padding:4px 12px; background:#284943; border-radius:4px;}")
+        self.set_button.setToolTip("Draw dimensions for this profile only")
+        self.set_button.setEnabled(False)
+        self.set_button.clicked.connect(self.set_dimensions)
+        header.addWidget(self.set_button)
+        middle_layout.addLayout(header)
         
         self.preview_image_label = ScaledPreviewLabel()
         self.preview_image_label.setText("")
@@ -280,48 +301,54 @@ class ProfileEditor(QDialog):
             if self.profile_data.get("custom_variables"):
                 self.custom_editor.set_custom_values(self.profile_data["custom_variables"])
         
-        self.update_type_preview(type_data)
-    
-    def update_type_preview(self, type_data):
-        """Update type preview with proper scaling and robust error handling"""
-        if not type_data:
-            self.preview_image_label.setText("No type selected")
+        self.set_button.setEnabled(True)
+        for edit in (*self.variable_editor.variables.values(), *self.custom_editor.customs.values()):
+            edit.textChanged.connect(lambda: self.refresh_timer.start())
+        self.refresh_preview()
+
+    def current_program(self):
+        values = {"l_variables": self.variable_editor.get_variable_values(),
+                  "custom_variables": self.custom_editor.get_custom_values()}
+        return profile_program(self.main_window,self.current_type,values)
+
+    def refresh_preview(self):
+        if not self.current_type:
             return
-        
-        preview_path = type_data.get("preview")
-        
-        # Handle all cases where preview is not available
-        if not preview_path:
-            # Preview path is None or empty string
-            self.preview_image_label.setText("No preview available\nfor this type")
+        program = self.current_program()
+        diameter = self.current_type.get("tool_diameter", DEFAULT_DIAMETER)
+        show_warning(self.profile_image_label,program)
+        show_warning(self.preview_image_label,program)
+        image = uploaded(self.profile_image_path)
+        drawing = self.drawings.get(self.current_type["name"]) or self.current_type.get("dimensions")
+        preview = annotated_image(drawing) if drawing else uploaded(self.current_type.get("preview"))
+        if preview.isNull():
+            preview = snapshot(program,diameter)
+        if image.isNull():
+            image = snapshot(program,diameter,size=320)
+        if image.isNull():
+            self.set_profile_placeholder()
+        else:
+            thumbnail(self.profile_image_label,image)
+        if preview.isNull():
+            self.preview_image_label.setText("Enter valid values to preview the toolpath")
+        else:
+            self.preview_image_label.setPixmap(preview)
+
+    def set_dimensions(self):
+        name = self.current_type["name"]
+        existing = self.drawings.get(name) or self.current_type.get("dimensions")
+        program = self.current_program()
+        diameter = self.current_type.get("tool_diameter", DEFAULT_DIAMETER)
+        base = snapshot(program,diameter)
+        if base.isNull() and not existing:
+            QMessageBox.information(self,"No simulation available","Check the type and profile values for a complete toolpath.")
             return
-        
-        # Clean the path and check if it exists
-        preview_path = str(preview_path).strip()
-        if not preview_path:
-            # Empty path after stripping
-            self.preview_image_label.setText("No preview available\nfor this type")
-            return
-        
-        if not os.path.exists(preview_path):
-            # File doesn't exist
-            self.preview_image_label.setText("Preview file not found:\n" + os.path.basename(preview_path))
-            return
-        
-        try:
-            # Try to load the image
-            pixmap = QPixmap(preview_path)
-            if not pixmap.isNull():
-                # Successfully loaded image
-                self.preview_image_label.setPixmap(pixmap)
-            else:
-                # QPixmap couldn't load the file (corrupt/unsupported format)
-                self.preview_image_label.setText("Preview image corrupted\nor unsupported format")
-        
-        except Exception as e:
-            # Any other error during loading
-            self.preview_image_label.setText(f"Error loading preview:\n{str(e)}")
-    
+        dialog = DimensionDialog(base,existing,self,program=program,diameter=diameter,kind=self.profile_type)
+        if dialog.exec() == QDialog.Accepted:
+            self.drawings[name] = dialog.drawing()
+            self.refresh_preview()
+        dialog.deleteLater()
+
     def on_types_modified(self):
         """Handle when types are modified in the selector"""
         # TypeSelector already handles updating main_window directly
@@ -390,6 +417,7 @@ class ProfileEditor(QDialog):
             "type": self.current_type["name"] if self.current_type else None,
             "l_variables": self.variable_editor.get_variable_values(),
             "custom_variables": self.custom_editor.get_custom_values(),
+            "dimensions": self.drawings.get(self.current_type["name"]),
             "image": self.profile_image_path
         }
         

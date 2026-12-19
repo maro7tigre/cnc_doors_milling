@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QScrollArea, QWidget, QVBoxLayout, QGridLayout, QD
 from PySide6.QtCore import Signal, Qt
 from ...widgets.themed_widgets import ThemedLabel
 from .profile_item import ProfileItem
+from ...gcode_ide.snapshots import update_card
 
 
 class ProfileGrid(QScrollArea):
@@ -18,7 +19,8 @@ class ProfileGrid(QScrollArea):
     profile_deselected = Signal(str, str)  # (profile_type, profile_name) — toggled off
     profile_deleted = Signal(str, str)     # (profile_type, profile_name)
     
-    def __init__(self, profile_name, dialog_class, parent=None):
+    def __init__(self, profile_name, dialog_class, parent=None, *, main_window=None):
+        self.main_window = main_window
         super().__init__(parent)
         
         # MARK: - Properties
@@ -114,6 +116,7 @@ class ProfileGrid(QScrollArea):
         
         # Clear existing profile items (keep + button)
         for item in list(self.profile_items.values()):
+            item.hide()
             item.deleteLater()
         self.profile_items.clear()
         
@@ -132,6 +135,9 @@ class ProfileGrid(QScrollArea):
     def add_profile_item(self, name, profile_data, row, col):
         """Add a single profile item to the grid"""
         item = ProfileItem(name, profile_data)
+        if self.main_window:
+            types = getattr(self.main_window, self.profile_name+"s_types")
+            update_card(item.image_label,self.main_window,types.get(profile_data.get("type"),{}),profile_data)
         item.clicked.connect(lambda n: self.on_profile_clicked(n))
         item.edit_requested.connect(self.edit_profile)
         item.duplicate_requested.connect(self.duplicate_profile)

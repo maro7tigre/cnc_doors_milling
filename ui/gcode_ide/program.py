@@ -207,10 +207,13 @@ def words(reader):
     return codes, tuple(ms.values()), values
 
 
-def simulate(source, variables=None, *, sign=1, budget=50000):
+DEFAULT_DIAMETER = 15.0
+
+
+def simulate(source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_DIAMETER):
     result = Program()
     machine = Machine()
-    params = {"_X_SIGN": sign, 5410: 0}
+    params = {"_X_SIGN": sign, 5410: diameter}
     calls, repeats = [], {}
     warnings = set()
     sign_set = False
@@ -237,7 +240,7 @@ def simulate(source, variables=None, *, sign=1, budget=50000):
             if "_X_SIGN" in b.text and not b.text.startswith("#<_X_SIGN>=") and not sign_set:
                 warn("Standalone profile uses assumed X direction")
             if "#5410" in b.text:
-                warn("No tool table. #5410 assumed zero")
+                warn(f"Using simulated tool diameter {diameter:g} mm for #5410")
             params["_SELECTED_TOOL"] = machine.tool
             for axis, p, off in zip("XYZ", machine.position, machine.offset):
                 params["_" + axis] = (p - off) / machine.unit
@@ -307,7 +310,7 @@ def simulate(source, variables=None, *, sign=1, budget=50000):
                     mode, path = move
                     points += len(path)
                     result.moves.append(
-                        Move(line, mode, path, tuple(blocks[i].line for i, _, _ in calls))
+                        Move(line, mode, path, tuple(blocks[i].line for i, _, _ in calls), machine.modal[2])
                     )
                 if 2 in ms or 30 in ms:
                     break

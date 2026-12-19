@@ -1,27 +1,34 @@
 """Interactive orthographic preview of source-indexed toolpaths."""
 
 import math
+from .program import DEFAULT_DIAMETER
 from PySide6.QtCore import QPointF, Qt, Signal, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QTransform
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QTransform, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
     QToolButton,
     QComboBox,
+    QDoubleSpinBox,
     QLabel,
     QSlider,
 )
 
+VIEWS = {"Iso": (45, -35.26438968), "XY": (0, 90), "XZ": (0, 0), "YZ": (-90, 0)}
 
-def project(point, plane):
-    x, y, z = point
-    return {
-        "XY": (x, -y),
-        "XZ": (x, -z),
-        "YZ": (y, -z),
-        "Iso": ((x - y) * 0.8660254, (x + y) * 0.5 - z),
-    }[plane]
+
+def projection(angles):
+    """Orthographic camera basis shared by rendering and picking."""
+    yaw, pitch = map(math.radians, angles)
+    c, s = math.cos(yaw), math.sin(yaw)
+    u, v = math.sin(pitch), math.cos(pitch)
+
+    def project(point):
+        x, y, z = point
+        return QPointF(c * x - s * y, -u * (s * x + c * y) - v * z)
+
+    return project
 
 
 def distance(p, a, b):
@@ -32,6 +39,7 @@ def distance(p, a, b):
 
 class Canvas(QWidget):
     picked = Signal(int)
+    rotated = Signal()
 
     def __init__(self, parent):
         super().__init__(parent)
@@ -39,18 +47,20 @@ class Canvas(QWidget):
         self.moves = []
         self.paths = []
         self.selected = set()
-        self.plane = "Iso"
+        self.angles = VIEWS["Iso"]
+        self.orbit = None
         self.zoom = 1
         self.pan = QPointF()
         self.drag = None
         self.limit = 0
         self.last_pick = None
         self.rapid = True
+        self.diameter = DEFAULT_DIAMETER
+        self.snapshot = False
 
     def rebuild(self):
-        self.paths = [
-            QPolygonF([QPointF(*project(p, self.plane)) for p in m.points]) for m in self.moves
-        ]
+        project = projection(self.angles)
+        self.paths = [QPolygonF([project(p) for p in m.points]) for m in self.moves]
         if self.paths:
             bounds = [p.boundingRect() for p in self.paths]
             self.left = min(b.left() for b in bounds)
@@ -69,7 +79,8 @@ class Canvas(QWidget):
         tr = QTransform()
         tr.translate(self.width() / 2 + self.pan.x(), self.height() / 2 + self.pan.y())
         scale = self.zoom * min(
-            (self.width() - 46) / max(self.w, 0.1), (self.height() - 52) / max(self.h, 0.1)
+            (self.width() - 46) / (self.w + self.diameter),
+            (self.height() - 52) / (self.h + self.diameter),
         )
         tr.scale(scale, scale)
         tr.translate(-self.left - self.w / 2, -self.top - self.h / 2)
@@ -106,12 +117,26 @@ class Canvas(QWidget):
                 else:
                     p.drawLine(0, int(pos), self.width(), int(pos))
                 pos += pitch
+        # A screen-space width guide, independent of cutter compensation.
+        width = min(4096, self.diameter * tr.m11())
+        if width > 2:
+            p.setPen(QPen(QColor("#1c3c43"), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            for move, path, _ in self.visible():
+                if move.mode:
+                    poly = tr.map(path)
+                    if poly.boundingRect().isNull():
+                        p.drawPoint(poly.first())
+                    else:
+                        p.drawPolyline(poly)
         active_paths = []
         for move, path, active in self.visible():
             if active:
                 active_paths.append(path)
                 continue
-            pen = QPen(QColor(("#e79b64", "#64d8bf", "#78baff", "#78baff")[move.mode]), 1.6)
+            pen = QPen(
+                QColor(("#e79b64", "#64d8bf", "#78baff", "#78baff")[move.mode]),
+                3.5 if self.snapshot else 1.6,
+            )
             if not move.mode:
                 pen.setStyle(Qt.DashLine)
             p.setPen(pen)
@@ -125,6 +150,8 @@ class Canvas(QWidget):
             poly = tr.map(path)
             p.drawPolyline(poly)
             p.drawEllipse(poly.last(), 4, 4)
+        if self.snapshot:
+            return
         if self.limit:
             p.setPen(QPen(QColor("#ffffff"), 2))
             p.drawEllipse(tr.map(self.paths[self.limit - 1].last()), 5, 5)
@@ -132,16 +159,29 @@ class Canvas(QWidget):
         p.drawText(12, self.height() - 10, f"Grid  {step:g} mm")
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.RightButton:
+            self.orbit = (event.position(), self.angles)
+            self.setCursor(Qt.ClosedHandCursor)
+        elif event.button() == Qt.LeftButton:
             self.drag = event.position()
             self.anchor = self.pan
 
     def mouseMoveEvent(self, event):
-        if self.drag is not None:
+        if self.orbit is not None:
+            start, (yaw, pitch) = self.orbit
+            delta = event.position() - start
+            self.angles = (yaw + delta.x() * 0.5, pitch + delta.y() * 0.5)
+            self.rebuild()
+            self.rotated.emit()
+        elif self.drag is not None:
             self.pan = self.anchor + event.position() - self.drag
             self.update()
 
     def mouseReleaseEvent(self, event):
+        if event.button() == Qt.RightButton:
+            self.orbit = None
+            self.unsetCursor()
+            return
         if self.drag is None:
             return
         pos = event.position()
@@ -185,7 +225,8 @@ class Simulator(QWidget):
         self.setAttribute(Qt.WA_StyledBackground)
         self.setStyleSheet("""
             QWidget {background:#202635;color:#dbe5f7;font:12px sans-serif;}
-            QToolButton,QComboBox {padding:5px 9px;border:0;border-radius:5px;background:#30394c;}
+            QDoubleSpinBox {background:#141821;color:#86ead4;padding:5px;border:0;border-radius:4px;}
+            QToolButton,QComboBox {padding:5px 6px;border:0;border-radius:5px;background:#30394c;}
             QToolButton:checked {background:#244840; color:#89ead3;}
             QToolButton:hover,QComboBox:hover {background:#394966;}
             QSlider::groove:horizontal {background:#39445b;height:4px;border-radius:2px;}
@@ -202,16 +243,62 @@ class Simulator(QWidget):
         self.canvas = Canvas(self)
         self.canvas.picked.connect(editor.reveal)
         self.view = QComboBox()
-        self.view.addItems(["Iso", "XY", "XZ", "YZ"])
+        self.home = QToolButton(self.canvas)
+        icon = QPixmap(32, 32)
+        icon.fill(Qt.transparent)
+        with QPainter(icon) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QPen(QColor("#cfecf2"), 2.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawPolyline(
+                QPolygonF(
+                    [
+                        QPointF(x, y)
+                        for x, y in (
+                            (2, 15),
+                            (16, 3),
+                            (30, 15),
+                            (26, 12),
+                            (26, 28),
+                            (19, 28),
+                            (19, 19),
+                            (13, 19),
+                            (13, 28),
+                            (6, 28),
+                            (6, 12),
+                        )
+                    ]
+                )
+            )
+        self.home.setIcon(QIcon(icon))
+        self.home.setFixedSize(28, 28)
+        self.home.move(8, 8)
+        self.home.setToolTip("Reset to isometric view and fit")
+        self.home.setAccessibleName("Reset view")
+        self.home.clicked.connect(self.reset_view)
+        self.view.addItems(list(VIEWS))
+        self.view.setPlaceholderText("Free")
+        self.canvas.rotated.connect(lambda: self.view.setCurrentIndex(-1))
         self.view.currentTextChanged.connect(self.change_view)
         self.view.setToolTip("View projection")
-        tools.addWidget(self.view)
+        self.tool_label = QLabel("Tool Ø")
+        self.diameter = QDoubleSpinBox()
+        self.diameter.setRange(0.01, 1000)
+        self.diameter.setValue(DEFAULT_DIAMETER)
+        self.diameter.setSuffix(" mm")
+        self.diameter.setKeyboardTracking(False)
+        self.diameter.setMinimumWidth(78)
+        self.diameter.setAccessibleName("Simulated tool diameter in millimeters")
+        self.diameter.setToolTip("Sets #5410 and the shaded feed width. Preview only.")
+        self.diameter.valueChanged.connect(self.change_diameter)
+        tools.addWidget(self.tool_label)
+        tools.addWidget(self.diameter)
         tools.addStretch()
+        tools.addWidget(self.view)
         fit = QToolButton()
         fit.setText("Fit")
         fit.clicked.connect(self.canvas.fit)
         tools.addWidget(fit)
-        rapid = QToolButton()
+        self.rapid_button = rapid = QToolButton()
         rapid.setText("Rapids")
         rapid.setCheckable(True)
         rapid.setChecked(True)
@@ -222,7 +309,7 @@ class Simulator(QWidget):
         self.canvas.setToolTip(
             "Orange dashes show rapids, green lines show feeds, blue curves show arcs.\n"
             "Yellow marks the selected source line. Click again to cycle overlaps.\n"
-            "Drag to pan, scroll to zoom. Tool offsets are omitted."
+            "Left-drag to pan, right-drag to rotate, scroll to zoom. Shading illustrates tool width."
         )
         controls = QHBoxLayout()
         layout.addLayout(controls)
@@ -240,8 +327,27 @@ class Simulator(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.advance)
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = self.width() < 350
+        self.tool_label.setText("Ø" if compact else "Tool Ø")
+        self.diameter.setMaximumWidth(84 if compact else 110)
+        self.rapid_button.setText("G0" if compact else "Rapids")
+
+    def change_diameter(self, value):
+        self.canvas.diameter = value
+        self.editor.schedule_analysis()
+
+    def reset_view(self):
+        if self.view.currentText() == "Iso":
+            self.change_view("Iso")
+        else:
+            self.view.setCurrentText("Iso")
+
     def change_view(self, name):
-        self.canvas.plane = name
+        if name not in VIEWS:
+            return
+        self.canvas.angles = VIEWS[name]
         self.canvas.rebuild()
         self.canvas.fit()
 

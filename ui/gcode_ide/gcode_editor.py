@@ -11,7 +11,6 @@ from PySide6.QtCore import QSize, Qt, Signal, QTimer, QObject, QRunnable, QThrea
 import re
 from .program import Program, simulate
 from .simulator import Simulator
-from ..dialogs.dollar_variables_dialog import DollarVariablesDialog
 
 
 # ── LinuxCNC G-code reference tables ──────────────────────────────────────────
@@ -520,16 +519,17 @@ class _AnalysisSignals(QObject):
 
 
 class _Analysis(QRunnable):
-    def __init__(self, revision, source, variables):
+    def __init__(self, revision, source, variables, diameter):
         super().__init__()
         self.revision = revision
         self.source = source
+        self.diameter = diameter
         self.variables = variables
         self.signals = _AnalysisSignals()
 
     def run(self):
         sign = -1 if self.variables.get("orientation") == "left" else 1
-        result = simulate(self.source, self.variables, sign=sign)
+        result = simulate(self.source, self.variables, sign=sign, diameter=self.diameter)
         self.signals.finished.emit(self.revision, result)
 
 
@@ -549,6 +549,7 @@ class GCodeEditor(QPlainTextEdit):
     """
 
     variables_changed = Signal(list)
+    program_changed = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -743,7 +744,8 @@ class GCodeEditor(QPlainTextEdit):
         self.highlightCurrentLine()
 
     def analyze(self):
-        task = _Analysis(self.revision_id, self.toPlainText(), dict(self.dollar_variables_info))
+        task = _Analysis(self.revision_id, self.toPlainText(), dict(self.dollar_variables_info),
+                         self.simulator.diameter.value())
         task.signals.finished.connect(self.apply_program, Qt.QueuedConnection)
         QThreadPool.globalInstance().start(task)
 
@@ -751,6 +753,7 @@ class GCodeEditor(QPlainTextEdit):
         if revision != self.revision_id:
             return
         self.program = result
+        self.program_changed.emit(result)
         errors = {}
         self.warning_lines = {i.line for i in result.issues if i.warning}
         self.warning_lines.difference_update(i.line for i in result.issues if not i.warning)
@@ -787,6 +790,7 @@ class GCodeEditor(QPlainTextEdit):
         self.schedule_analysis()
 
     def show_dollar_variables_help(self):
+        from ..dialogs.dollar_variables_dialog import DollarVariablesDialog
         dialog = DollarVariablesDialog(self.dollar_variables_info, self)
         dialog.variable_selected.connect(self.insert_variable)
         dialog.exec_()

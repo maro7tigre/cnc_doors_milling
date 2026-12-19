@@ -94,7 +94,7 @@ class ProgramTests(unittest.TestCase):
         def read(name):
             return (EXAMPLES / (name + ".gcode")).read_text()
 
-        for name, total in [("Hinge_concealed", 46), ("Hinge_entrance", 17), ("Lock_normal", 246)]:
+        for name, total in [("Hinge_concealed", 46), ("Hinge_entrance", 17), ("Lock_normal", 136)]:
             self.assertEqual(len(self.path(read(name))), total)
         variables = dict(
             door_depth=40,
@@ -116,7 +116,7 @@ class ProgramTests(unittest.TestCase):
             variables[f"hinge{n}_x_position"] = 150 * n
         for name, sign in [("Left", -1), ("Right", 1)]:
             moves = self.path(read(name + " Door G-Code"), variables=variables)
-            self.assertEqual(len(moves), 300)
+            self.assertEqual(len(moves), 190)
             self.assertEqual(sum(m.line == 80 for m in moves), 46)
             self.assertEqual(moves[2].points[-1][0], sign * 150)
             self.assertEqual(moves[2].calls, (12,))

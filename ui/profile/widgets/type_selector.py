@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QDialog, QMessa
 from PySide6.QtCore import Signal, Qt
 from ...widgets.themed_widgets import ThemedLabel, ThemedScrollArea
 from .type_item import TypeItem
+from ...gcode_ide.snapshots import update_card
 from ...dialogs.type_editor import TypeEditor
 
 
@@ -77,6 +78,7 @@ class TypeSelector(QWidget):
         
         # Clear existing (except add button)
         for item in list(self.type_items.values()):
+            item.hide()
             item.deleteLater()
         self.type_items.clear()
         self.types.clear()
@@ -105,6 +107,7 @@ class TypeSelector(QWidget):
         
         # Create item
         item = TypeItem(name, type_data.get("image"))
+        update_card(item.image_label,self.main_window,type_data)
         item.clicked.connect(lambda n: self.on_type_clicked(n))
         item.edit_requested.connect(self.edit_type)
         item.duplicate_requested.connect(self.duplicate_type)

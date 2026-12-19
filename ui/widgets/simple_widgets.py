@@ -115,7 +115,6 @@ class ScaledPreviewLabel(QLabel):
                 Qt.SmoothTransformation
             )
             super().setPixmap(scaled)
-            super().setText("")  # Clear any text
         else:
             # Show placeholder text
             super().setPixmap(QPixmap())  # Clear any pixmap

@@ -7,7 +7,7 @@ All panels share the same height, separated by a small gap.
 
 from PySide6.QtWidgets import QWidget
 from PySide6.QtCore import Qt, QRectF
-from ...gcode_ide.program import simulate
+from ...gcode_ide.program import simulate, DEFAULT_DIAMETER
 from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPainterPath
 
 
@@ -54,7 +54,8 @@ class FramePreview(QWidget):
         sign = 1 if self.orientation == 'right' else -1
         profiles = config.get('profiles', {})
         for name in ('hinge', 'lock', 'barrel'):
-            key = (profiles.get(name, ''), sign)
+            diameter = config.get('diameters', {}).get(name, DEFAULT_DIAMETER)
+            key = (profiles.get(name, ''), sign, diameter)
             if name not in self.profile_cache or self.profile_cache[name][0] != key:
                 self.profile_cache[name] = (key, self._profile_path(name, *key))
         self.setToolTip("Lines show programmed feeds at the profile anchor, without tool offsets. "
@@ -62,10 +63,10 @@ class FramePreview(QWidget):
         self.update()
 
     @staticmethod
-    def _profile_path(name, source, sign):
+    def _profile_path(name, source, sign, diameter):
         if not source:
             return None
-        program = simulate(source, sign=sign, budget=10000)
+        program = simulate(source, sign=sign, budget=10000, diameter=diameter)
         if not program.complete:
             return None
         # Height runs down the drawing. Side strips use depth (−Z),

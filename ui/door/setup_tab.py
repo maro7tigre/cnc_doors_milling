@@ -822,7 +822,16 @@ class SetupTab(QWidget):
             hinge_x_positions.append(pos)
             hinge_active.append(active)
 
+        diameters = {}
+        for kind in ("hinge","lock","barrel"):
+            profiles = getattr(self.main_window, kind+"s_profiles", {})
+            types = getattr(self.main_window, kind+"s_types", {})
+            profile = profiles.get(dv("selected_"+kind), {})
+            data = types.get(profile.get("type"), {})
+            if "tool_diameter" in data:
+                diameters[kind] = data["tool_diameter"]
         return {
+            'diameters': diameters,
             'door_height': dv("door_height") or 2100,
             'door_width': dv("door_width") or 900,
             'door_depth': dv("door_depth") or 40,

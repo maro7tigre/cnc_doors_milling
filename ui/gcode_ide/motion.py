@@ -73,6 +73,7 @@ class Move:
     mode: int
     points: tuple
     calls: tuple = ()
+    plane: int = 17
 
 
 def arc(start, end, words, plane, clockwise, absolute, scale, offset):

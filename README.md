@@ -84,12 +84,24 @@ In the type editor, switch between **Profile** (name and images) and **Simulatio
 
 In other editors, click **Simulator** to show or hide the path. **Ctrl+Shift+P** toggles the simulator in either layout. The preview updates as you edit. Select a line or range to highlight its moves in yellow. Click a path to jump back to its source. Repeated clicks cycle through overlapping lines. In a door template, inserted profile paths point to the placeholder line. In generated files, they point to the expanded lines.
 
-- Use **Iso**, **XY**, **XZ** or **YZ** to change the projection. Scroll to zoom, drag to pan and click **Fit** to reset. **Rapids** switches dashed travel moves on or off.
+- Use **Iso**, **XY**, **XZ** or **YZ** to change the projection. Scroll to zoom, left-drag to pan and right-drag to rotate. **Fit** keeps the angle. The home icon restores the default isometric view. **Rapids** switches dashed travel moves on or off.
+- Set **Tool Ø** in millimeters (default 15). The shading illustrates the cutter width. The simulator uses this diameter for LinuxCNC parameter `#5410`. Saving a type remembers its diameter for its previews. The setting does not edit the G-code or the machine tool table.
 - Use **Play** or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
 - Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
 - Door Setup draws the programmed profile feeds on the side strips and face. Solid markers remain where contour data is unavailable.
 
 The offline preview starts at XYZ zero in millimeters. It assumes coincident work and machine origins and omits tool offsets. Check the final file in LinuxCNC with the intended machine configuration before machining. See [supported operations and limits](GCODE_PLAN.md#implementation-notes).
+
+### Images and dimension previews
+
+Missing type and profile images use a simulation snapshot. A profile uses its own L and custom values. Uploaded images take priority. Hover over a yellow triangle in the top-left corner for errors or incomplete simulations.
+
+Click **Set…** beside **Dimension preview** in the type or profile editor. A type drawing is shared by its profiles until a profile saves its own drawing.
+
+- **Cut views** estimates the material swept by a flat end mill in three orthographic views. Choose the direction into the stock and the surface coordinate in mm, then click **Rebuild**. The defaults for G18 hinge and lock profiles assume the example templates' 20 mm approach. Confirm these settings for your setup. Feed segments below the surface contribute to the estimate. Rapids, tool compensation, actual stock edges, fixtures and spindle state are excluded. The drawing cannot verify the finished part.
+- **Simulation** starts with the toolpath snapshot. In the type editor, rotate the simulator before opening **Set…** to choose the angle.
+- Drag between endpoints and type a label. Hold Shift to constrain the arrow to horizontal or vertical. Select a line in the list to rename or delete it. Undo restores a removed arrow or the previous background.
+- **Save** uses the active view. Confirm the outer dialog to keep the drawing in the profile set. Its snapshot and labels stay fixed when values change. Rebuild or use the current simulation to replace the background and redraw the arrows. Labels are manual, not calculated measurements.
 
 ### Variable System
 
