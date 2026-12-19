@@ -5,12 +5,12 @@ Type editor that calls main_window methods directly with clear UI/functionality 
 Now with relative path support for images within the profiles directory.
 """
 
-from PySide6.QtWidgets import QDialog, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QMessageBox, QDialogButtonBox
+from PySide6.QtWidgets import QDialog, QWidget, QTabWidget, QScrollArea, QVBoxLayout, QFileDialog, QMessageBox, QDialogButtonBox
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 import os
 
-from ..widgets.themed_widgets import ThemedLabel, ThemedLineEdit, ThemedSplitter, PurpleButton
+from ..widgets.themed_widgets import ThemedLabel, ThemedLineEdit, ThemedSplitter
 from ..widgets.simple_widgets import ClickableImageLabel, PlaceholderPixmap
 from ..gcode_ide import GCodeEditor
 
@@ -44,7 +44,7 @@ class TypeEditor(QDialog):
         """Setup dialog UI"""
         self.setWindowTitle(f"{'Edit' if self.is_editing else 'New'} {self.profile_type.capitalize()} Type")
         self.setModal(True)
-        self.resize(1000, 700)
+        self.resize(1100, 700)
         
         # Enable maximize/minimize buttons
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | 
@@ -64,16 +64,29 @@ class TypeEditor(QDialog):
         content_split = ThemedSplitter(Qt.Horizontal)
         layout.addWidget(content_split, 1)
         
-        # Left side - Images and name
-        left_widget = self.create_left_section()
-        content_split.addWidget(left_widget)
-        
-        # Right side - GCode editor
-        right_widget = self.create_right_section()
-        content_split.addWidget(right_widget)
-        
-        content_split.setSizes([300, 700])
-        
+        content_split.setChildrenCollapsible(False)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.setMinimumWidth(270)
+        self.tabs.tabBar().setExpanding(True)
+        self.tabs.setStyleSheet("""
+            QTabWidget::pane {border: 0; background: #202635;}
+            QTabBar::tab {background: #242a39; color: #b7c1d6;
+                border-bottom: 2px solid #343b50; height: 40px; padding: 0 14px;}
+            QTabBar::tab:hover {color: white;}
+            QTabBar::tab:selected {background: #202635; color: #82e4cd;
+                border-bottom: 2px solid #64d8bf;}
+        """)
+        profile = QScrollArea()
+        profile.setWidgetResizable(True)
+        profile.setFrameShape(QScrollArea.NoFrame)
+        profile.setWidget(self.create_left_section())
+        self.tabs.addTab(profile, "Profile")
+        content_split.addWidget(self.tabs)
+        content_split.addWidget(self.create_right_section())
+        self.gcode_edit.attach_simulation_tab(self.tabs)
+        content_split.setSizes([420, 660])
+
         # Dialog buttons
         buttons = self.create_dialog_buttons()
         layout.addWidget(buttons)
@@ -81,7 +94,10 @@ class TypeEditor(QDialog):
     def create_left_section(self):
         """Create left section with images and name"""
         left_widget = QWidget()
+        left_widget.setStyleSheet("QWidget {background-color: #202635;}")
         left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(18, 18, 18, 18)
+        left_layout.setSpacing(8)
         
         # Type name
         left_layout.addWidget(ThemedLabel("Type Name:"))
@@ -112,24 +128,6 @@ class TypeEditor(QDialog):
     
     def create_right_section(self):
         """Create right section with GCode editor"""
-        right_widget = QWidget()
-        right_layout = QVBoxLayout(right_widget)
-        
-        # GCode header
-        gcode_header = QHBoxLayout()
-        right_layout.addLayout(gcode_header)
-        
-        gcode_header.addWidget(ThemedLabel("G-Code Template:"))
-        gcode_header.addStretch()
-        
-        upload_btn = PurpleButton("Upload")
-        upload_btn.clicked.connect(self.upload_gcode)
-        gcode_header.addWidget(upload_btn)
-        
-        save_btn = PurpleButton("Save")
-        save_btn.clicked.connect(self.save_gcode)
-        gcode_header.addWidget(save_btn)
-        
         # G-code editor with $ variables support from main_window
         self.gcode_edit = GCodeEditor(self)
         if self.main_window:
@@ -140,16 +138,15 @@ class TypeEditor(QDialog):
             "Enter G-code with variables:\n"
             "L variables: {L1}, {L2:default}\n"
             "Custom variables: {custom_var:default}\n"
-            "$ variables: {$frame_height}, {$lock_position}, etc.\n\n"
-            "Click the ? button to see all available $ variables."
+            "$ variables: {$door_height}, {$lock_x_position}, etc.\n\n"
+            "Click Variables to see all available $ variables."
         )
         
         # Connect to variable changes
         self.gcode_edit.variables_changed.connect(self.on_variables_changed)
         
-        right_layout.addWidget(self.gcode_edit)
-        
-        return right_widget
+        self.gcode_edit.add_file_menu(self.upload_gcode, self.save_gcode)
+        return self.gcode_edit
     
     def create_dialog_buttons(self):
         """Create dialog buttons"""
@@ -263,6 +260,7 @@ class TypeEditor(QDialog):
         # Validate type name
         name = self.name_edit.text().strip()
         if not name:
+            self.tabs.setCurrentIndex(0)
             QMessageBox.warning(self, "Missing Name", 
                               "Please enter a type name before saving.")
             self.name_edit.setFocus()
@@ -279,6 +277,8 @@ class TypeEditor(QDialog):
             
             # Allow same name if editing the same type
             if name in existing_types and (not self.is_editing or name != self.original_name):
+                self.tabs.setCurrentIndex(0)
+                self.name_edit.setFocus()
                 QMessageBox.warning(self, "Name Exists", 
                                   f"A type named '{name}' already exists.")
                 return

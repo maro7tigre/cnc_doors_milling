@@ -6,8 +6,9 @@ All panels share the same height, separated by a small gap.
 """
 
 from PySide6.QtWidgets import QWidget
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QFont
+from PySide6.QtCore import Qt, QRectF
+from ...gcode_ide.program import simulate
+from PySide6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPainterPath
 
 
 class FramePreview(QWidget):
@@ -31,6 +32,7 @@ class FramePreview(QWidget):
         self.barrel_active = True
         self.orientation = "right"    # "right" or "left"
 
+        self.profile_cache = {}
         self.setMinimumSize(200, 400)
         self.setStyleSheet("background-color: #1d1f28;")
 
@@ -49,7 +51,60 @@ class FramePreview(QWidget):
         self.barrel_y_position = config.get('barrel_y_position', 20)
         self.barrel_active = config.get('barrel_active', True)
         self.orientation = config.get('orientation', 'right')
+        sign = 1 if self.orientation == 'right' else -1
+        profiles = config.get('profiles', {})
+        for name in ('hinge', 'lock', 'barrel'):
+            key = (profiles.get(name, ''), sign)
+            if name not in self.profile_cache or self.profile_cache[name][0] != key:
+                self.profile_cache[name] = (key, self._profile_path(name, *key))
+        self.setToolTip("Lines show programmed feeds at the profile anchor, without tool offsets. "
+                        "Solid symbols indicate a missing or unsupported profile.")
         self.update()
+
+    @staticmethod
+    def _profile_path(name, source, sign):
+        if not source:
+            return None
+        program = simulate(source, sign=sign, budget=10000)
+        if not program.complete:
+            return None
+        # Height runs down the drawing. Side strips use depth (−Z),
+        # the face uses distance from the lock edge (mirrored for left doors).
+        def project(point):
+            x, y, z = point
+            return (sign*y if name == 'barrel' else -z, sign*x)
+        path = QPainterPath()
+        for move in program.moves:
+            if move.mode:
+                path.moveTo(*project(move.points[0]))
+                for point in move.points[1:]:
+                    path.lineTo(*project(point))
+        return None if path.isEmpty() else path
+
+    def _contour(self, painter, name, panel, anchor, scale, color, label):
+        path = self.profile_cache.get(name, (None, None))[1]
+        if path is None:
+            return False
+        painter.save()
+        painter.setClipRect(panel)
+        painter.translate(*anchor)
+        painter.scale(scale, scale)
+        if not painter.clipBoundingRect().intersects(path.boundingRect().adjusted(-1,-1,1,1)):
+            painter.restore()
+            return False
+        pen = QPen(QColor(color), 1.6)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
+        painter.restore()
+        painter.save()
+        painter.setPen(Qt.white)
+        painter.setFont(QFont("Arial", 8, QFont.Bold))
+        painter.drawText(int(panel.center().x()-6 if name != 'barrel' else anchor[0]+6),
+                         int(anchor[1]-3), label)
+        painter.restore()
+        return True
 
     def paintEvent(self, event):
         """Draw the 3-panel door preview"""
@@ -142,6 +197,9 @@ class FramePreview(QWidget):
                 continue
 
             hy = y + x_pos * scale
+            if self._contour(painter, 'hinge', QRectF(x,y,w,h), (hinge_x_left,hy),
+                             scale, '#72c9ff', f'H{i+1}'):
+                continue
             painter.drawRect(
                 int(hinge_x_left),
                 int(hy - hinge_h_px / 2),
@@ -173,7 +231,10 @@ class FramePreview(QWidget):
             lock_w_px = max(5, wi * 0.6)
             ly = y + (self.door_height - self.lock_x_position) * scale
             frac = (self.lock_z_position / self.door_depth) if self.door_depth > 0 else 0.5
-            center_x = xi + frac * wi
+            center_x = x + frac * w
+            if self._contour(painter, 'lock', QRectF(x,y,w,h), (center_x,ly),
+                             scale, '#77ffb4', 'L'):
+                return
 
             painter.drawRect(
                 int(center_x - lock_w_px / 2),
@@ -207,6 +268,9 @@ class FramePreview(QWidget):
             else:
                 bx = x + w - self.barrel_y_position * scale      # from right (lock side)
 
+            if self._contour(painter, 'barrel', QRectF(x,y,w,h), (bx,by),
+                             scale, '#ffd278', 'B'):
+                return
             painter.drawEllipse(
                 int(bx - barrel_r),
                 int(by - barrel_r),

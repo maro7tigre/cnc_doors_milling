@@ -78,6 +78,19 @@ A PySide6 desktop application for generating CNC G-code files for **door manufac
    - Edit directly if needed — a sync indicator flags stale output
    - Export both files to `~/CNC/Output/` (or a custom directory)
 
+### Editing and simulating G-code
+
+In the type editor, switch between **Profile** (name and images) and **Simulation** on the left. Drag the divider to adjust the width. The G-code stays on the right. Use **File** to open or save a G-code file and **Variables** to insert a placeholder.
+
+In other editors, click **Simulator** to show or hide the path. **Ctrl+Shift+P** toggles the simulator in either layout. The preview updates as you edit. Select a line or range to highlight its moves in yellow. Click a path to jump back to its source. Repeated clicks cycle through overlapping lines. In a door template, inserted profile paths point to the placeholder line. In generated files, they point to the expanded lines.
+
+- Use **Iso**, **XY**, **XZ** or **YZ** to change the projection. Scroll to zoom, drag to pan and click **Fit** to reset. **Rapids** switches dashed travel moves on or off.
+- Use **Play** or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
+- Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
+- Door Setup draws the programmed profile feeds on the side strips and face. Solid markers remain where contour data is unavailable.
+
+The offline preview starts at XYZ zero in millimeters. It assumes coincident work and machine origins and omits tool offsets. Check the final file in LinuxCNC with the intended machine configuration before machining. See [supported operations and limits](GCODE_PLAN.md#implementation-notes).
+
 ### Variable System
 
 Templates use two kinds of placeholders:

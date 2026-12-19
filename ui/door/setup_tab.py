@@ -51,6 +51,7 @@ class SetupTab(QWidget):
         # MARK: - Event Subscriptions
         if self.main_window:
             self.main_window.events.subscribe('variables', self.on_variables_updated)
+            self.main_window.events.subscribe('processed', self.update_preview)
 
         # MARK: - Initial Setup
         self.setup_initial_values()
@@ -835,6 +836,9 @@ class SetupTab(QWidget):
             'barrel_y_position': dv("barrel_y_position") or 20,
             'barrel_active': bool(dv("barrel_active")),
             'orientation': dv("orientation") or "right",
+            'profiles': {name: dv(key) or '' for name, key in (
+                ('hinge', 'hinges_gcode'), ('lock', 'lock_gcode'), ('barrel', 'barrel_gcode')
+            )},
         }
 
     def enforce_height_limits(self):

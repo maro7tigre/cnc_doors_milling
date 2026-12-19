@@ -4,11 +4,11 @@ Preview Dialog
 Simplified dialog for previewing G-code files.
 """
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QTextEdit
-from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout
+from ..gcode_ide import GCodeEditor
 from PySide6.QtGui import QFont
 
-from ..widgets.themed_widgets import ThemedSplitter, ThemedLabel, PurpleButton
+from ..widgets.themed_widgets import PurpleButton
 
 
 class PreviewDialog(QDialog):
@@ -26,7 +26,7 @@ class PreviewDialog(QDialog):
                 background-color: #282a36;
                 color: #ffffff;
             }
-            QTextEdit {
+            QPlainTextEdit {
                 background-color: #1d1f28;
                 color: #ffffff;
                 border: 1px solid #6f779a;
@@ -37,46 +37,16 @@ class PreviewDialog(QDialog):
         # Main layout
         layout = QVBoxLayout(self)
         
-        # Create splitter for side-by-side view
-        splitter = ThemedSplitter(Qt.Horizontal)
-        layout.addWidget(splitter)
-        
-        # Left side - G-code
-        gcode_widget = QTextEdit()
-        gcode_widget.setReadOnly(True)
-        gcode_widget.setFont(QFont("Consolas", 10))
-        gcode_widget.setPlainText(gcode_content)
-        gcode_widget.setLineWrapMode(QTextEdit.NoWrap)
-        splitter.addWidget(gcode_widget)
-        
-        # Right side - Toolpath preview placeholder
-        preview_widget = ThemedLabel()
-        preview_widget.setMinimumWidth(400)
-        preview_widget.setStyleSheet("QLabel { background-color: #333; border: 1px solid #666; }")
-        preview_widget.setAlignment(Qt.AlignCenter)
-        preview_widget.setText("3D Toolpath\nVisualization\n\n(Placeholder)")
-        splitter.addWidget(preview_widget)
-        
-        # Set initial splitter sizes
-        splitter.setSizes([450, 450])
-        
-        # Bottom buttons
+        self.editor = GCodeEditor(self)
+        self.editor.setReadOnly(True)
+        self.editor.setFont(QFont("Consolas", 10))
+        self.editor.setPlainText(gcode_content)
+        self.editor.sim_button.setChecked(True)
+        layout.addWidget(self.editor)
         button_layout = QHBoxLayout()
         layout.addLayout(button_layout)
-        
         button_layout.addStretch()
-        
-        # View controls (placeholder)
-        reset_button = PurpleButton("Reset View")
-        reset_button.setEnabled(False)  # Disabled for now
-        button_layout.addWidget(reset_button)
-        
-        zoom_button = PurpleButton("Zoom")
-        zoom_button.setEnabled(False)  # Disabled for now
-        button_layout.addWidget(zoom_button)
-        
-        button_layout.addStretch()
-        
+
         # Close button
         close_button = PurpleButton("Close")
         close_button.clicked.connect(self.accept)
