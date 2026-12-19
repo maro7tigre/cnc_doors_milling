@@ -31,6 +31,12 @@ def xyz(position):
     return values
 
 
+settings = json.loads(Path("settings.json").read_text())
+axis_names = "XYZABCUVW"
+tools = settings["tools"]
+scale = 1 if settings["units"] == "mm" else 25.4
+
+
 class Canon(Translated, ArcsToSegmentsMixin):
     parameter_file = "sim.var"
     lo = (0.0,) * 9
@@ -51,12 +57,13 @@ class Canon(Translated, ArcsToSegmentsMixin):
         self.line = state.sequence_number
 
     def get_external_length_units(self):
+        return 1.0 / scale
+
+    def get_external_angular_units(self):
         return 1.0
 
-    get_external_angular_units = get_external_length_units
-
     def get_axis_mask(self):
-        return 7
+        return sum(1 << i for i, a in enumerate(axis_names) if a in settings["axes"])
 
     def get_block_delete(self):
         return False
@@ -64,8 +71,11 @@ class Canon(Translated, ArcsToSegmentsMixin):
     check_abort = get_block_delete
 
     def get_tool(self, pocket):
+        if tools:
+            index = (pocket or self.tool) - 1
+            return tuple(tools[index]) if 0 <= index < len(tools) else (-1, *(0.0,) * 12, 0)
         number = (pocket or self.tool) if pocket < 100 else -1
-        return (number, *(0.0,) * 9, self.diameter, 0.0, 0.0, 0)
+        return (number, *(0.0,) * 9, self.diameter / scale, 0.0, 0.0, 0)
 
     def change_tool(self, pocket):
         self.tool = pocket
@@ -118,14 +128,23 @@ def setup_tool_table(diameter):
     create.argtypes = (ctypes.c_void_p, ctypes.c_int)
     load = lib._Z13tooldata_loadPKcPPc
     load.argtypes = (ctypes.c_char_p, ctypes.c_void_p)
-    Path("tools.tbl").write_text("".join(f"T{i} P{i} D{diameter}\n" for i in range(1, 100)))
+    if tools:
+        rows = [
+            " ".join(f"{k}{v}" for k, v in zip("TP" + axis_names + "DIJQ", (t[0], i, *t[1:])))
+            for i, t in enumerate(tools, 1)
+        ]
+    else:
+        rows = [f"T{i} P{i} D{diameter/scale}" for i in range(1, 100)]
+    Path("tools.tbl").write_text("\n".join(rows) + "\n")
     if create(None, 0) or load(b"tools.tbl", None):
         raise RuntimeError("Could not initialize the preview tool table")
 
 
 canon = Canon(float(sys.argv[2]), int(sys.argv[3]))
 setup_tool_table(canon.diameter)
-startup = ["G21"]
+startup = ["G21" if scale == 1 else "G20"]
+if settings["startup"]:
+    startup.append(settings["startup"])
 if sys.argv[4]:
     startup.append("#<_x_sign>=" + sys.argv[4])
 try:

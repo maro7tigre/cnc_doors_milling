@@ -87,7 +87,21 @@ sudo apt install linuxcnc-uspace
 /usr/bin/python3 -c 'import gcode, rs274.interpret; print(gcode.__file__)'
 ```
 
-The toolbar shows **LinuxCNC** when the editor uses the AXIS interpreter. **Estimate** means LinuxCNC was unavailable and the app is using a limited Python approximation. Its errors and paths can differ. A failed native run reports a partial preview and never switches parsers to clear an error.
+The editor checks for a working interpreter on first use. It tests a tool change, motion callbacks and a known invalid block before selecting a backend. Restart the app after changing installations.
+
+| Toolbar | Interpreter |
+| --- | --- |
+| **LinuxCNC · System** | The system AXIS extension is the first automatic choice. The version appears when available. |
+| **LinuxCNC · Bundled** | A compatible local preview build is available under the virtual environment or project. |
+| **Estimate** | The portable Python engine uses reference tables extracted from LinuxCNC 2.9.10. It can differ from a controller. |
+
+An interpreter error in your program stays visible. Only a failed compatibility check during discovery causes the app to try another backend. The native worker currently runs on Linux using system Python 3. Windows and macOS use Estimate.
+
+**Without installing LinuxCNC system-wide**, Debian users with compatible packages in their APT repositories can assemble the preview bundle from the project root. This downloads distribution packages and extracts the required libraries into `runtime/linuxcnc-preview`. The repository contains the helper and portable engine. Platform-specific libraries are built or extracted locally.
+
+```bash
+tools/bundle_linuxcnc_preview.sh
+```
 
 For the tested **2.9.10** source build, run these commands from the project root on Debian with a `.venv`. The build helper compiles the upstream interpreter and AXIS extension locally. It requires LinuxCNC 2.9 support libraries and the system Python development files.
 
@@ -98,7 +112,15 @@ tools/build_linuxcnc_preview.sh ../linuxcnc
 .venv/bin/python -m unittest discover -s tests -p test_linuxcnc.py -v
 ```
 
-The app looks in `.venv/lib/linuxcnc-preview` before the system packages. Set `CNC_LINUXCNC_DIR` to override this with a trusted build directory containing the extension, supporting libraries and `rs274` package. The native tests should run without skips.
+To explicitly prefer a trusted build, set `CNC_LINUXCNC_DIR` to its directory (for example `export CNC_LINUXCNC_DIR="$PWD/.venv/lib/linuxcnc-preview"`). It appears as **Custom** if the probe succeeds. A compatible system interpreter otherwise takes priority over either local build. Tested versions are 2.9.4 and 2.9.10. Other versions may have incompatible Python or tool table interfaces.
+
+### Use machine settings in the preview
+
+Open the interpreter button in any G-code editor and choose **Load machine INI…**. Select a trusted LinuxCNC configuration. The app uses an offline snapshot for all open editors and previews until you choose **Reset to simulated machine** or exit. An asterisk identifies a loaded configuration. Reimport after changing files.
+
+The snapshot includes coordinates, spindle count, inch or metric units, simple numeric startup words, fixed tool tables and plain named `.ngc` files in `SUBROUTINE_PATH`. The editor warns when sampled XYZ coordinates cross imported axis limits. These checks use the displayed path, without full machine kinematics, homing, tool clearance or collision checks. The view always draws XYZ. Source selection inside external files can be approximate.
+
+INI includes, HAL, remaps, live parameter files, random tool changers and tool databases are outside the offline model. The app never starts a controller. Machine import requires a working native backend.
 
 ### Editing and simulating G-code
 
@@ -107,14 +129,14 @@ In the type editor, switch between **Profile** (name and images) and **Simulatio
 In other editors, click **Simulator** to show or hide the path. **Ctrl+Shift+P** toggles the simulator in either layout. The preview updates as you edit. Select a line or range to highlight its moves in yellow. Click a path to jump back to its source. Repeated clicks cycle through overlapping lines. In a door template, inserted profile paths point to the placeholder line. In generated files, they point to the expanded lines.
 
 - Use **Iso**, **XY**, **XZ** or **YZ** to change the projection. Scroll to zoom, left-drag to pan and right-drag to rotate. **Fit** keeps the angle. The home icon restores the default isometric view. **Rapids** switches dashed travel moves on or off.
-- Set **Tool Ø** in millimeters (default 15). The shading illustrates the cutter width. The simulator uses this diameter for LinuxCNC parameter `#5410`. Saving a type remembers its diameter for its previews. The setting does not edit the G-code or the machine tool table.
+- Set **Tool Ø** in millimeters (default 15). The shading illustrates the cutter width. The simulator uses this diameter for LinuxCNC parameter `#5410` with simulated tools. Imported tools supply their own interpreter values. The drawing width still follows the diameter control. Saving a type remembers its diameter for its previews. The setting does not edit the G-code or the machine tool table.
 - Use **Play** or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
 - Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
 - Door Setup draws the programmed profile feeds on the side strips and face. Solid markers remain where contour data is unavailable.
 
 LinuxCNC stops at the first interpreter error on the executed path. Fix it to reveal any subsequent errors. The editor displays LinuxCNC’s English message. Template expansion, offline restrictions and simulated input warnings come from Door Wizard. Standalone type previews supply an end block and the selected X direction. Door templates and generated files use their own program endings.
 
-The offline preview starts at XYZ zero in millimeters. It assumes coincident work and machine origins and omits tool offsets. Check the final file in LinuxCNC with the intended machine configuration before machining. See [supported operations and limits](GCODE_PLAN.md#implementation-notes).
+The default preview starts at XYZ zero in millimeters with coincident work and machine origins and zero tool offsets. Check the final file in LinuxCNC with the intended machine configuration before machining. See [supported operations and limits](GCODE_PLAN.md#implementation-notes).
 
 ### Images and dimension previews
 

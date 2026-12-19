@@ -62,6 +62,11 @@ class FramePreview(QWidget):
                         "Solid symbols indicate a missing or unsupported profile.")
         self.update()
 
+    def refresh_machine(self):
+        for name, (key, _) in self.profile_cache.items():
+            self.profile_cache[name] = (key, self._profile_path(name, *key))
+        self.update()
+
     @staticmethod
     def _profile_path(name, source, sign, diameter):
         if not source:

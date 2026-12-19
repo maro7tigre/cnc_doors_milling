@@ -112,10 +112,13 @@ def show_warning(label, program, missing=""):
 
 
 def update_card(label, main, type_data, profile=None):
+    label._preview_card_data = (main, type_data, profile)
     program = profile_program(main, type_data, profile)
     data = profile if profile is not None else type_data
     if uploaded(data.get("image")).isNull():
         image = snapshot(program, type_data.get("tool_diameter", DEFAULT_DIAMETER), size=320)
         if not image.isNull():
             thumbnail(label, image)
+        elif label.pixmap() and not label.pixmap().isNull():
+            label.clear()
     show_warning(label, program, "Profile type is missing" if not type_data else "")

@@ -4,7 +4,8 @@ from dataclasses import dataclass, field
 import re
 
 from .expressions import Reader, Unsupported
-from .motion import Machine, Move, G_GROUP, M_GROUP
+from .motion import Machine, Move
+from .linuxcnc_reference import ERROR, G_GROUP, M_GROUP, WORD_RULES
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ class Block:
     action: str = ""
     target: int = -1
     literal: tuple = ()
+    end: int = -1
+    last: int = -1
 
 
 FLOW = re.compile(r"O(\d+|<[^>]+>)([A-Z]+)(.*)")
@@ -91,7 +94,15 @@ def compile_blocks(source, variables, result):
         text = re.sub(r"\([^()]*\)|;.*", lambda m: " " * len(m[0]), raw)
         columns = [i for i, c in enumerate(text) if not c.isspace()]
         if "(" in text or ")" in text:
-            error("Check for nested or unmatched comment parentheses")
+            error(
+                ERROR[
+                    (
+                        "NESTED_COMMENT_FOUND"
+                        if raw.count("(") > raw.count(")") and ")" in raw
+                        else "UNCLOSED_COMMENT_FOUND"
+                    )
+                ]
+            )
         text = "".join(text.upper().split())
         if not text:
             continue
@@ -112,7 +123,7 @@ def compile_blocks(source, variables, result):
             if depth < 0:
                 break
         if depth:
-            error("Unmatched expression bracket")
+            error("Unclosed expression" if depth > 0 else "Unmatched expression bracket")
         if "{" in text or "}" in text:
             error("Unresolved template variable. Supply a value or default")
         index = len(blocks)
@@ -134,11 +145,7 @@ def compile_blocks(source, variables, result):
                     error(str(exc), start, end - start)
             continue
         b.label, b.action, b.text = match.groups()
-        if b.action == "ELSEIF":
-            # An IF that jumps over an unsupported branch must not silently
-            # skip a possible motion in that branch.
-            first = blocks[stack[-1]].line if stack else line
-            result.issues.append(Issue(first, "ELSEIF branches are not simulated", True))
+
         # A WHILE with the open DO's label tests the loop at the bottom.
         if b.action == "WHILE" and stack:
             top = blocks[stack[-1]]
@@ -170,7 +177,7 @@ def compile_blocks(source, variables, result):
                     error(f"Duplicate O{b.label} subroutine")
                 subs[b.label] = index
             stack.append(index)
-        elif b.action in CLOSERS or b.action == "ELSE":
+        elif b.action in CLOSERS or b.action in ("ELSE", "ELSEIF"):
             expected = CLOSERS.get(b.action, "IF")
             if not stack:
                 error(f"Unexpected {b.action}")
@@ -179,14 +186,22 @@ def compile_blocks(source, variables, result):
             if top.label != b.label or top.action != expected:
                 error(f"Expected closing word for O{top.label} {top.action}")
                 continue
-            if b.action == "ELSE":
-                if top.target != -1:
+            if b.action in ("ELSE", "ELSEIF"):
+                branch = blocks[top.last] if top.target != -1 else top
+                if branch.action == "ELSE":
                     error("Duplicate ELSE")
-                top.target = index
+                branch.target = index
+                if top.target == -1:
+                    top.target = index
+                top.last = index
             else:
                 b.target = stack.pop()
                 if top.target >= 0:
-                    blocks[top.target].target = index
+                    branch = top.target
+                    blocks[top.last].target = index
+                    while branch != index:
+                        blocks[branch].end = index
+                        branch = blocks[branch].target
                 else:
                     top.target = index
     for index in stack:
@@ -209,22 +224,33 @@ def words(reader):
                 raise ValueError("Expected = after parameter")
             assignments[key] = reader.value()
             continue
-        if letter not in "GMXYZABCUVWIJKRFSTPQDLHE$":
+        if letter not in "GMXYZABCUVWIJKRFSTPQDLHE$@^":
             raise ValueError(f"Unexpected character {letter!r}")
         reader.i += 1
         value = reader.value()
         if letter in "GM":
             groups, seen = (G_GROUP, codes) if letter == "G" else (M_GROUP, ms)
+            if value < 0:
+                raise ValueError(ERROR[f"NEGATIVE_{letter}_CODE_USED"])
+            if letter == "M" and value == 98:
+                raise Unsupported("M98 requires native subroutine handling")
             if value not in groups:
-                raise ValueError(f"Unknown LinuxCNC code {letter}{value:g}")
+                if letter == "G":
+                    raise ValueError(
+                        ERROR["G_CODE_OUT_OF_RANGE" if value >= 100 else "UNKNOWN_G_CODE_USED"]
+                    )
+                raise ValueError(
+                    ERROR["M_CODE_GREATER_THAN_199" if value > 199 else "UNKNOWN_M_CODE_USED"]
+                    % value
+                )
             group = groups[value]
             if group in seen:
-                raise ValueError(
-                    f"{letter}{seen[group]:g} and {letter}{value:g} share a modal group"
-                )
+                raise ValueError(ERROR[f"TWO_{letter}_CODES_USED_FROM_SAME_MODAL_GROUP"])
             seen[group] = value
         elif letter in values:
-            raise ValueError(f"Duplicate {letter} word")
+            raise ValueError(
+                ERROR.get(f"MULTIPLE_{letter}_WORDS_ON_ONE_LINE", f"Duplicate {letter} word")
+            )
         else:
             values[letter] = value
     reader.params.update(assignments)
@@ -235,12 +261,15 @@ DEFAULT_DIAMETER = 15.0
 
 
 def simulate_approximate(
-    source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_DIAMETER
+    source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_DIAMETER, fragment=True
 ):
     result = Program()
-    machine = Machine()
-    params = {"_X_SIGN": sign, 5410: diameter}
+    machine = Machine(diameter)
+    params = {5410: diameter, 5400: 1}
+    if fragment:
+        params["_X_SIGN"] = sign
     calls, repeats = [], {}
+    saved = {}
     warnings = set()
     sign_set = False
     pc = points = 0
@@ -267,7 +296,23 @@ def simulate_approximate(
                 warn("Standalone profile uses assumed X direction")
             if "#5410" in b.text:
                 warn(f"Using simulated tool diameter {diameter:g} mm for #5410")
-            params["_SELECTED_TOOL"] = machine.tool
+            params.update(
+                _SELECTED_TOOL=machine.tool,
+                _CURRENT_TOOL=params[5400],
+                _METRIC=int(machine.unit == 1),
+                _IMPERIAL=int(machine.unit != 1),
+                _ABSOLUTE=int(machine.modal[3] == 90),
+                _INCREMENTAL=int(machine.modal[3] == 91),
+                _PLANE=machine.modal[2] * 10,
+                _LINE=line,
+                _FEED=machine.feed,
+            )
+            params[5220] = machine.origin_index + 1
+            for i, v in enumerate(machine.local):
+                params[5211 + i] = v
+            for index, origin in enumerate(machine.work):
+                for i, v in enumerate(origin):
+                    params[5221 + 20 * index + i] = v
             for axis, p, off in zip("XYZ", machine.position, machine.offset):
                 params["_" + axis] = (p - off) / machine.unit
             reader = Reader(b.text, params)
@@ -286,13 +331,24 @@ def simulate_approximate(
                         nxt = b.target + 1
                 elif not value or (op == "REPEAT" and value < 0):
                     nxt = b.target + 1
+                    if op == "IF":
+                        branch = blocks[b.target]
+                        while branch.action == "ELSEIF":
+                            cond = Reader(branch.text, params)
+                            line = branch.line
+                            if cond.value():
+                                break
+                            nxt = branch.target + 1
+                            branch = blocks[branch.target]
             elif op in ("BREAK", "CONTINUE"):
                 loop = blocks[b.target]
                 if op == "BREAK":
                     nxt = loop.target + 1
                 else:
                     nxt = loop.target if loop.action == "DO" else b.target
-            elif op in ("ELSE", "SUB"):
+            elif op in ("ELSE", "ELSEIF"):
+                nxt = b.end + 1
+            elif op == "SUB":
                 nxt = b.target + 1
             elif op == "ENDWHILE":
                 nxt = b.target
@@ -318,6 +374,9 @@ def simulate_approximate(
             elif op in ("ENDSUB", "RETURN"):
                 if not calls:
                     raise ValueError("Return outside subroutine")
+                state = saved.pop(len(calls), None)
+                if state and state[0]:
+                    machine.modal, machine.feed, machine.unit = state[1:]
                 caller, outer, repeats = calls.pop()
                 outer.update(
                     {
@@ -336,15 +395,58 @@ def simulate_approximate(
                 codes, ms, values = b.literal or words(reader)
                 if b.text.startswith("#<_X_SIGN>="):
                     sign_set = True
+                if len(ms) > 4:
+                    raise ValueError(ERROR["TOO_MANY_M_CODES_ON_LINE"])
+                motion = codes.get(1, machine.modal[1])
+                for letter, (gs, allowed_ms, message) in WORD_RULES.items():
+                    if letter not in values or letter == "$" and "S" in values:
+                        continue
+                    if not set(gs).intersection((*codes.values(), motion)) and not set(
+                        ms
+                    ).intersection(allowed_ms):
+                        raise ValueError(message)
                 if 66 in ms:
-                    raise Unsupported(
-                        "M66 needs a machine input. Offline preview cannot determine #5399"
-                    )
-                if any(m >= 98 or m in (72, 73) for m in ms):
-                    raise Unsupported("Custom M-code or state restoration is not simulated")
-                move = machine.block(codes, values, warn)
-                if move:
-                    mode, path = move
+                    if "E" in values and "P" in values:
+                        raise ValueError(ERROR["BOTH_DIGITAL_AND_ANALOG_INPUT_SELECTED"])
+                    if max(values.get("E", -1), values.get("P", -1)) < 0:
+                        raise ValueError(ERROR["INVALID_OR_MISSING_P_AND_E_WORDS_FOR_WAIT_INPUT"])
+                    if values.get("L", 0):
+                        if "E" in values:
+                            raise ValueError(ERROR["ANALOG_INPUT_WITH_WAIT_NOT_IMMEDIATE"])
+                        if values.get("Q", 0) <= 0:
+                            raise ValueError(ERROR["ZERO_TIMEOUT_WITH_WAIT_NOT_IMMEDIATE"])
+                    params[5399] = 0
+                    warn("M66 uses simulated input. #5399 may differ on the machine.")
+                if 3 in ms or 4 in ms:
+                    machine.spindle = True
+                if 5 in ms:
+                    machine.spindle = False
+                if 6 in ms:
+                    # AXIS re-reads the external position on M6. Only its
+                    # straight callbacks update the external XYZ registers.
+                    machine.position = machine.last_straight
+                    tool = values.get("T", machine.tool)
+                    if tool < 0:
+                        raise ValueError("M6: no tool prepared")
+                    params[5400] = tool
+                if "T" in values and values["T"] >= 100:
+                    raise ValueError(f"Requested tool {values['T']:g} not found in the tool table")
+                if any(m >= 98 for m in ms):
+                    raise Unsupported("Custom M-code or program control requires LinuxCNC")
+                if 70 in ms or 73 in ms:
+                    saved[len(calls)] = (73 in ms, machine.modal.copy(), machine.feed, machine.unit)
+                if 71 in ms:
+                    saved.pop(len(calls), None)
+                if 72 in ms:
+                    if len(calls) not in saved:
+                        raise ValueError("No saved modal state")
+                    _, modal, machine.feed, machine.unit = saved[len(calls)]
+                    machine.modal = modal.copy()
+                for mode, path in machine.block(codes, values, warn) or ():
+                    if machine.trim:
+                        machine.trim_previous(result.moves)
+                    if mode in (0, 1):
+                        machine.last_straight = path[-1]
                     points += len(path)
                     result.moves.append(
                         Move(
@@ -358,6 +460,9 @@ def simulate_approximate(
                 if 2 in ms or 30 in ms:
                     break
             pc = nxt
+        else:
+            if not fragment and not source.lstrip().startswith("%"):
+                raise ValueError("File ended with no percent sign (%) or program end (M2)")
     except (ArithmeticError, ValueError, RecursionError) as exc:
         result.complete = False
         result.issues.append(Issue(line, str(exc), isinstance(exc, Unsupported)))
@@ -370,7 +475,9 @@ def simulate(
 ):
     from .linuxcnc_preview import preview, runtime
 
-    directory = runtime()
-    if directory is not None:
-        return preview(directory, source, variables or {}, sign, diameter, budget, fragment)
-    return simulate_approximate(source, variables, sign=sign, budget=budget, diameter=diameter)
+    backend = runtime()
+    if backend is not None:
+        return preview(backend, source, variables or {}, sign, diameter, budget, fragment)
+    return simulate_approximate(
+        source, variables, sign=sign, budget=budget, diameter=diameter, fragment=fragment
+    )

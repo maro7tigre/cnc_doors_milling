@@ -5,10 +5,11 @@ LinuxCNC-aware G-code editor with syntax highlighting, line numbers,
 error indication, and Python template variable support ({var:default}, {$var}).
 """
 
-from PySide6.QtWidgets import (QPlainTextEdit, QWidget, QLabel, QTextEdit, QToolTip, QToolButton, QHBoxLayout, QMenu, QSizePolicy)
+from PySide6.QtWidgets import (QPlainTextEdit, QWidget, QApplication, QFileDialog, QMessageBox, QTextEdit, QToolTip, QToolButton, QHBoxLayout, QMenu, QSizePolicy)
 from PySide6.QtGui import QShortcut, QKeySequence, QColor, QFont, QSyntaxHighlighter, QTextCursor, QPainter, QPalette, QTextCharFormat, QTextFormat
 from PySide6.QtCore import QSize, Qt, Signal, QTimer, QObject, QRunnable, QThreadPool
 import re
+from . import machine_config
 from .program import Program, simulate
 from .simulator import Simulator
 
@@ -597,6 +598,7 @@ class GCodeEditor(QPlainTextEdit):
         self._seeking = False
         self.warning_lines = set()
         self.create_toolbar()
+        self.analysis_timer.start(160)
         self.sim_shortcut = QShortcut(QKeySequence("Ctrl+Shift+P"), self)
         self.sim_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
         self.sim_shortcut.activated.connect(self.sim_button.toggle)
@@ -646,7 +648,13 @@ class GCodeEditor(QPlainTextEdit):
         self.help_button.setToolTip("Show available $ variables")
         layout.addWidget(self.help_button)
         layout.addStretch()
-        self.backend = QLabel()
+        self.backend = QToolButton()
+        self.backend.setAccessibleName("Preview engine and machine settings")
+        self.backend.setText("Preview ▾")
+        self.backend.setPopupMode(QToolButton.InstantPopup)
+        self.machine_menu = QMenu(self.backend)
+        self.backend.setMenu(self.machine_menu)
+        self.machine_menu.aboutToShow.connect(self.machine_actions)
         self.backend.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         layout.addWidget(self.backend)
         self.problems = QToolButton()
@@ -738,10 +746,62 @@ class GCodeEditor(QPlainTextEdit):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.layout_panels()
+        if self.program.engine != "Estimate" or self.program.issues or self.program.moves:
+            self.update_backend()
+
+    def update_backend(self):
+        engine = self.program.engine
+        if self.width() < 520:
+            engine = engine.split(" · ")[-1]
+        self.backend.setText(engine + (" *" if machine_config.current.name else "") + " ▾")
+
+    def machine_actions(self):
+        menu = self.machine_menu
+        menu.clear()
+        menu.addAction(self.program.engine).setEnabled(False)
+        if self.program.engine == "Estimate":
+            menu.addAction("No compatible LinuxCNC installation or bundle").setEnabled(False)
+            return
+        machine = machine_config.current
+        menu.addAction(machine.name or "Simulated machine").setEnabled(False)
+        menu.addAction(f"{machine.axes} · {machine.units} · {machine.spindles} spindle(s)").setEnabled(False)
+        menu.addAction(f"{len(machine.tools)} imported tools · {len(machine.subs)} subroutines").setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("Load machine INI…", self.load_machine)
+        if machine.name:
+            menu.addAction("Reset to simulated machine", lambda: self.set_machine(machine_config.DEFAULT))
+
+    def load_machine(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load trusted LinuxCNC preview settings", "", "LinuxCNC configuration (*.ini)"
+        )
+        if path:
+            try:
+                machine = machine_config.load(path)
+            except (ValueError, OSError, RuntimeError) as exc:
+                QMessageBox.warning(self, "Cannot load machine", str(exc))
+                return
+            self.set_machine(machine)
+
+    @staticmethod
+    def set_machine(machine):
+        from .snapshots import _cached_program, update_card
+        from ..door.widgets.frame_preview import FramePreview
+
+        machine_config.current = machine
+        _cached_program.cache_clear()
+        for widget in QApplication.allWidgets():
+            if isinstance(widget, GCodeEditor):
+                widget.schedule_analysis()
+            elif hasattr(widget, "_preview_card_data"):
+                update_card(widget, *widget._preview_card_data)
+            elif isinstance(widget, FramePreview):
+                widget.refresh_machine()
 
     def schedule_analysis(self):
         self.revision_id += 1
-        self.backend.clear()
+        self.backend.setText("Checking…")
+        self.backend.setEnabled(False)
         self.analysis_timer.start(160)
         if self.program.moves or self.program.issues:
             self.program = Program()
@@ -761,12 +821,14 @@ class GCodeEditor(QPlainTextEdit):
         if revision != self.revision_id:
             return
         self.program = result
+        self.backend.setEnabled(True)
         estimate = result.engine == "Estimate"
-        self.backend.setText(result.engine)
-        self.backend.setStyleSheet("color:#efbe79" if estimate else "color:#a9bdd2")
+        self.update_backend()
+        color = "#efbe79" if estimate else "#85d9ac" if "System" in result.engine else "#94c6ff"
+        self.backend.setStyleSheet(f"color:{color}")
         self.backend.setToolTip(
-            "LinuxCNC unavailable. Geometry and diagnostics are approximate. Install linuxcnc-uspace."
-            if estimate else "AXIS offline interpreter · XYZ · simulated tools and input signals"
+            "Limited Python estimate. No compatible LinuxCNC preview found."
+            if estimate else f"{result.engine} · {machine_config.current.name or 'Simulated machine'}"
         )
         self.program_changed.emit(result)
         errors = {}

@@ -1,6 +1,8 @@
 """Bridge from expanded Door Wizard templates to the LinuxCNC AXIS parser."""
 
+from functools import lru_cache
 import json
+
 import os
 from pathlib import Path
 import re
@@ -8,35 +10,77 @@ import subprocess
 import sys
 import tempfile
 
+from . import machine_config as config
 from .program import Issue, Move, Program, Unsupported, expand
 
 WORKER = Path(__file__).with_name("linuxcnc_worker.py").resolve()
 SYSTEM = Path("/usr/lib/python3/dist-packages")
-INI = """[TRAJ]
-SPINDLES = 3
-COORDINATES = X Y Z
-LINEAR_UNITS = mm
-[RS274NGC]
-PARAMETER_FILE = sim.var
-"""
 
 
-def runtime():
+def candidates():
     override = os.environ.get("CNC_LINUXCNC_DIR")
     if override:
-        return Path(override).resolve()
-    private = Path(sys.prefix) / "lib/linuxcnc-preview"
-    if (private / "gcode.so").is_file():
-        return private
-    if any(SYSTEM.glob("gcode*.so")):
-        return SYSTEM
+        yield Path(override).resolve(), "Custom"
+    yield SYSTEM, "System"
+    for base in (Path("/usr/local/lib"), Path("/usr/lib")):
+        for packages in sorted(base.glob("python3*/*-packages")):
+            if packages != SYSTEM:
+                yield packages, "System"
+    yield Path(sys.prefix) / "lib/linuxcnc-preview", "Bundled"
+    yield WORKER.parents[2] / "runtime/linuxcnc-preview", "Bundled"
 
 
-def run(directory, lines, diameter, budget, sign):
+def identity(directory, kind):
+    version = ""
+    if (directory / "VERSION").is_file():
+        version = (directory / "VERSION").read_text().strip()
+    elif kind == "System":
+        script = directory.parents[2] / "bin/linuxcnc"
+        if script.is_file():
+            match = re.search(
+                r'LINUXCNCVERSION=["\']?([0-9][\w.+~-]*)', script.read_text(errors="ignore")
+            )
+            if match:
+                version = match[1]
+    return "LinuxCNC" + (" " + version if version else "") + " · " + kind
+
+
+@lru_cache(maxsize=1)
+def runtime():
+    # A successful import is insufficient. Exercise tooldata and canonical callbacks
+    # in a disposable process before sending any editor text to the extension.
+    for directory, kind in candidates():
+        try:
+            if not any(directory.glob("gcode*.so")):
+                continue
+            probe = run(directory, ["T1 M6", "G0 X1", "G1 Y2 F60", "M2"], 15, 10, None)
+            if probe["error"] is not None or probe["moves"][-1][2][-1] != [1, 2, 0]:
+                continue
+            bad = run(directory, ["G0 X1 X2", "M2"], 15, 10, None)
+            if bad["error"] and bad["line"] == 1:
+                return directory, identity(directory, kind)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, subprocess.SubprocessError):
+            continue
+
+
+def run(directory, lines, diameter, budget, sign, machine=config.DEFAULT):
     with tempfile.TemporaryDirectory(prefix="door-preview-") as tmp:
         root = Path(tmp)
         (root / "program.ngc").write_text("\n".join(lines) + "\n", encoding="utf8")
-        (root / "machine.ini").write_text(INI)
+        (root / "machine.ini").write_text(machine.ini())
+        (root / "settings.json").write_text(
+            json.dumps(
+                dict(
+                    axes=machine.axes,
+                    units=machine.units,
+                    startup=machine.startup,
+                    tools=machine.tools,
+                )
+            )
+        )
+        (root / "subs").mkdir()
+        for name, text in machine.subs:
+            (root / "subs" / name).write_text(text, encoding="utf8")
         (root / "sim.var").touch()
         env = dict(HOME=tmp, INI_FILE_NAME=str(root / "machine.ini"), LC_ALL="C.UTF-8")
         if directory != SYSTEM:
@@ -64,8 +108,10 @@ def run(directory, lines, diameter, budget, sign):
         return json.loads((root / "result.json").read_text())
 
 
-def preview(directory, source, variables, sign, diameter, budget, fragment):
-    program = Program(engine="LinuxCNC")
+def preview(backend, source, variables, sign, diameter, budget, fragment):
+    directory, label = backend
+    machine = config.current
+    program = Program(engine=label)
     lines, origins = [], []
     line = 1
 
@@ -75,17 +121,10 @@ def preview(directory, source, variables, sign, diameter, budget, fragment):
         return program
 
     try:
-        version = directory / "VERSION"
-        if directory != SYSTEM and version.is_file():
-            program.engine += " " + version.read_text().strip()
         warned = False
         for line, raw in expand(source, variables):
             compact = "".join(raw.lower().split())
-            if (
-                "\0" in raw
-                or re.search(r"[(;](?:py,|pyrun,|pyreload|log(?:open|append)?,)", compact)
-                or re.search(r"o<[^>]*(?:/|\.\.)|#<_(?:hal|ini)\[", compact)
-            ):
+            if config.blocked(raw):
                 return stop("Offline preview blocks scripts, file access and machine parameters")
             if not warned and re.search(r"m0*66(?![\d.])", re.sub(r"\([^)]*\)|;.*", "", compact)):
                 program.issues.append(
@@ -99,7 +138,7 @@ def preview(directory, source, variables, sign, diameter, budget, fragment):
         if fragment and not "\n".join(lines).lstrip().startswith("%"):
             lines.append("M2")
             origins.append(line)
-        result = run(directory, lines, diameter, budget, sign if fragment else None)
+        result = run(directory, lines, diameter, budget, sign if fragment else None, machine)
     except Unsupported as exc:
         return stop(str(exc))
     except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
@@ -121,4 +160,13 @@ def preview(directory, source, variables, sign, diameter, budget, fragment):
     if result["error"] is not None:
         line = original(result["line"])
         return stop(result["error"])
+    for axis, key, limit in machine.limits:
+        for move in program.moves:
+            if any(
+                (pt[axis] - limit) * (1 if key == "MAX_LIMIT" else -1) > 1e-6 for pt in move.points
+            ):
+                program.issues.append(
+                    Issue(move.line, f"Preview crosses {'XYZ'[axis]} {key} ({limit:g} mm)", True)
+                )
+                break
     return program

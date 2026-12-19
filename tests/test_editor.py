@@ -94,6 +94,24 @@ class EditorTests(unittest.TestCase):
         self.editor.issue_menu.actions()[0].trigger()
         self.assertEqual(self.editor.textCursor().blockNumber(), 1)
 
+    def test_machine_menu_reload(self):
+        from ui.gcode_ide import machine_config
+
+        if self.editor.program.engine == "Estimate":
+            self.skipTest("Machine import requires LinuxCNC")
+        self.addCleanup(GCodeEditor.set_machine, machine_config.DEFAULT)
+        self.editor.machine_actions()
+        self.assertIn("Load machine INI…", [a.text() for a in self.editor.machine_menu.actions()])
+        self.editor.set_machine(machine_config.MachineConfig(name="test.ini", axes="XZ"))
+        wait()
+        self.assertIn("test.ini", self.editor.backend.toolTip())
+        self.assertIn("Bad character 'y'", self.editor.program.issues[0].message)
+        self.editor.machine_actions()
+        self.editor.machine_menu.actions()[-1].trigger()
+        wait()
+        self.assertEqual(len(self.canvas.moves), 3)
+        self.assertFalse(self.editor.program.issues)
+
     def test_native_cycle_selection(self):
         if self.editor.program.engine == "Estimate":
             self.skipTest("LinuxCNC preview unavailable")

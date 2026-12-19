@@ -12,7 +12,10 @@ class DispatchTests(unittest.TestCase):
     def test_backend_identity_and_failure(self):
         with patch("ui.gcode_ide.linuxcnc_preview.runtime", return_value=None):
             self.assertEqual(simulate("G0 X1\nM2").engine, "Estimate")
-        with patch("ui.gcode_ide.linuxcnc_preview.runtime", return_value=Path("/missing-preview")):
+        with patch(
+            "ui.gcode_ide.linuxcnc_preview.runtime",
+            return_value=(Path("/missing-preview"), "LinuxCNC · System"),
+        ):
             result = simulate("G0 X1\nM2")
             self.assertFalse(result.complete)
             self.assertFalse(result.moves)
