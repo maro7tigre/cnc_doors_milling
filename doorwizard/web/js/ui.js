@@ -25,6 +25,9 @@ const PATHS = {
   hole: "M12 5a7 7 0 100 14 7 7 0 000-14M12 10v4M10 12h4",
   groove: "M3 16l6-8 6 7 6-8",
   back: "M14 6l-6 6 6 6",
+  forward: "M10 6l6 6-6 6",
+  grab: "M9 6v.01M15 6v.01M9 12v.01M15 12v.01M9 18v.01M15 18v.01",
+  gear: "M12 9a3 3 0 100 6 3 3 0 000-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2",
   folder: "M3 6h7l2 2.5h9V19H3z",
 };
 
@@ -47,6 +50,13 @@ export const Segment = ({ options, value, onChange, label }) => html`
     )}
   </div>
 `;
+
+/** Enter walks through the sizes of a panel, so a door can be typed in without the mouse. */
+function onward(input) {
+  const all = [...(input.closest("aside")?.querySelectorAll(".box input:not(:disabled)") || [])];
+  const next = all[all.indexOf(input) + 1];
+  next ? next.focus() : input.select();
+}
 
 /**
  * A length. With `auto` set, an empty field follows the rule and shows its value greyed out.
@@ -82,7 +92,7 @@ export function Num({ label, value, onChange, unit = "mm", auto, min = -Infinity
     if (number !== value) onChange(number);
   };
   const nudge = (event) => {
-    if (event.key === "Enter") return commit(), event.target.select();
+    if (event.key === "Enter") return commit(), onward(event.target);
     if (event.key === "Escape") return (editing.current = false), setBad(""), setText(shown);
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
     event.preventDefault();
@@ -96,7 +106,7 @@ export function Num({ label, value, onChange, unit = "mm", auto, min = -Infinity
   return html`<label class=${`field ${compact ? "compact" : ""} ${following ? "following" : ""} ${bad ? "bad" : ""}`}>
     <span class="name">${label}</span>
     <span class="box">
-      <input ref=${input} type="text" inputmode="decimal" value=${text} disabled=${disabled} aria-invalid=${!!bad}
+      <input ref=${input} type="text" inputmode="decimal" data-field=${hint} value=${text} disabled=${disabled} aria-invalid=${!!bad}
         onInput=${(e) => { editing.current = true; setText(e.target.value); setBad(""); }}
         onFocus=${(e) => { e.target.select(); onHint?.(hint); }}
         onBlur=${() => { commit(); onHint?.(null); }}

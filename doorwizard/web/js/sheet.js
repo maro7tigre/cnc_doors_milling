@@ -4,7 +4,7 @@ import { Button, Check, Dialog, Icon } from "./ui.js";
 const NAMES = {
   "": "Ignore", ref: "Name / number", height: "Height", width: "Width", thickness: "Thickness", hand: "Hand (D/G)", qty: "Quantity",
   hinge: "Hinge", hinge_count: "Hinge count", hinge_offset: "Hinge from face", lock: "Lock", lock_height: "Lock height",
-  lock_offset: "Lock from face", handle: "Handle", handle_height: "Handle height", backset: "Backset",
+  lock_offset: "Lock from face", handle: "Barrel", handle_height: "Barrel height", backset: "Backset",
   ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`hinge${i + 1}`, `Hinge ${i + 1} from top`])),
 };
 

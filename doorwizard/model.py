@@ -328,7 +328,7 @@ class Door:
         d.hinge_offset = optional(d.hinge_offset, "Hinge distance from face", -200, 200)
         d.lock_height = optional(d.lock_height, "Lock height", 0, 4000)
         d.lock_offset = optional(d.lock_offset, "Lock distance from face", -200, 200)
-        d.handle_height = optional(d.handle_height, "Handle height", 0, 4000)
+        d.handle_height = optional(d.handle_height, "Barrel height", 0, 4000)
         d.backset = optional(d.backset, "Backset", 0, 2500)
         d.order = [str(k) for k in (d.order or [])]
         d.done = bool(d.done)
@@ -340,12 +340,15 @@ class Job:
     id: str = field(default_factory=new_id)
     name: str = "New job"
     doors: list = field(default_factory=list)
+    # Export a right and a left program for every door, whatever its own hand is.
+    both: bool = False
 
     @classmethod
     def load(cls, data):
         j = cls(**known(cls, data))
         j.name = str(j.name).strip()[:80] or "New job"
         j.doors = [Door.load(d) for d in j.doors]
+        j.both = bool(j.both)
         return j
 
 

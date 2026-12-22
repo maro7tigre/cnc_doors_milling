@@ -391,7 +391,7 @@ def inspect(door, library, machine, title=""):
     if output.missing:
         checks.append(Check("error", "Some hardware on this door was deleted from the library"))
     if not output.operations:
-        checks.append(Check("warning", "Nothing to cut. Pick a hinge, a lock or a handle"))
+        checks.append(Check("warning", "Nothing to cut. Pick a hinge, a lock or a barrel"))
     checks += verify(door, machine, output, travels)
     return describe(door, machine, output, travels, checks, engine)
 

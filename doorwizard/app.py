@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from collections import OrderedDict
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -211,10 +212,16 @@ class App:
         library = {h.id: h for h in self.store.library()}
         target = Path(machine.output).expanduser() / file_name(job.name, "job")
         files, skipped = [], []
-        for index, door in enumerate(job.doors, 1):
-            if doors is not None and door.id not in doors:
-                continue
+        programs = [
+            (index, replace(door, hand=hand))
+            for index, door in enumerate(job.doors, 1)
+            if doors is None or door.id in doors
+            for hand in (("right", "left") if job.both else (door.hand,))
+        ]
+        for index, door in programs:
             label = door.ref or f"Door {index}"
+            if job.both:
+                label += f" ({door.hand})"
             result = self.inspect(door, library, machine, job.name)
             if not result["ok"]:
                 skipped.append(dict(door=door.id, label=label, why=result["checks"][0]["text"]))

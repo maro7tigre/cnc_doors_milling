@@ -5,7 +5,7 @@ From an order sheet to checked LinuxCNC programs, without writing G-code.
 ![License](https://img.shields.io/badge/license-GPLv3-blue.svg)
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 
-![A job with six doors and the open door in 3D](docs/job.png)
+![Door Setup, with the door in the middle](docs/setup.png)
 
 ## Start
 
@@ -19,19 +19,31 @@ It opens in its own window with Chrome or Edge, otherwise in your default browse
 
 ## Use it
 
-**1. Bring in the doors.** Paste rows from Excel, or drop an `.xlsx`, `.ods` or `.csv`. French headers and D/G work.
+Three tabs, with Back and Next.
 
-![Pasted rows with their columns recognized](docs/sheet.png)
+**1. Profile Selection.** Click the hinge, lock and barrel. With several doors, choose for all of them or only one.
 
-**2. Check each door.** The 3D door is carved from the finished G-code, so what you see is what the program cuts. Play it, or drag the slider to any line.
+![Hinges, locks and barrels as cards](docs/profiles.png)
 
-![A lock mortise halfway through the program](docs/cut.png)
-
-**3. Draw your hardware once.** Drag shapes, type sizes, and see the section, the plan and the cut together. Fields take sums such as `235/2 + 10`.
+**Edit** opens the drawing. Drag shapes, type sizes, and see the section, the plan and the cut together. Fields take sums such as `235/2 + 10`.
 
 ![The hardware editor](docs/hardware.png)
 
-**4. Print the drawing, export the programs.** Files go to `~/CNC/Output/<job>/`. A door with a problem is skipped, with the reason.
+**2. Door Setup.** Door, lock and barrel on the left, hinges and milling order on the right. Drag a hinge or the lock on the door, or click a size to type it.
+
+**From Excel** takes pasted rows, or an `.xlsx`, `.ods` or `.csv`. French headers and D/G work.
+
+![Pasted rows with their columns recognized](docs/sheet.png)
+
+**3. Generate Files.** The 3D door is carved from the finished G-code, so what you see is what the program cuts. **Fix it** takes you to the door that has a problem.
+
+![Programs ready to export](docs/files.png)
+
+Play the cut, or drag the slider to any line.
+
+![A lock mortise halfway through the program](docs/cut.png)
+
+Print the drawing, then export. Tick **Right and left file for every door** to get both hands. Files go to `~/CNC/Output/<job>/`, and a door with a problem is left out.
 
 ![Printable door drawing](docs/drawing.png)
 
@@ -60,7 +72,7 @@ Every program is read back before you can export it.
 
 It does not know your clamps, fixtures or axis limits.
 
-The name at the top right says who read the program. On a PC with LinuxCNC 2.9 it is the real interpreter. Elsewhere it is an estimate built from the LinuxCNC 2.9.10 rules.
+The line under the simulation says who read the program. On a PC with LinuxCNC 2.9 it is the real interpreter. Elsewhere it is an estimate built from the LinuxCNC 2.9.10 rules.
 
 ```bash
 sudo apt install linuxcnc-uspace
@@ -81,7 +93,7 @@ tools/bundle_linuxcnc_preview.sh
 
 ## Coming from V2 or V2.1
 
-Open **Hardware**, then **Import**, and pick your profile set (`profiles/current.json` is offered by itself).
+In **Profile Selection**, click **Load a profile set** and pick yours (`profiles/current.json` is offered by itself).
 
 - Mortise Studio drawings become editable drawings.
 - Other types keep their G-code. Set each start point once.

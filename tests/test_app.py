@@ -57,6 +57,16 @@ class ExportTests(Folder):
         self.assertTrue(text.isascii())
         self.assertNotIn(b"\r", text)
 
+    def test_right_and_left_for_every_door(self):
+        self.app.save_machine({**self.machine, "confirmed": True})
+        self.app.save_job(dict(id="j1", name="Pair", doors=[door(hand="left")], both=True))
+        result = self.app.export("j1")
+        self.assertEqual([f["name"] for f in result["files"]], ["01_2100x900x40_right.ngc", "01_2100x900x40_left.ngc"])
+        right, left = ((Path(result["folder"]) / f["name"]).read_text().splitlines() for f in result["files"])
+        self.assertIn("G54", right)
+        self.assertIn("G55", left)
+        self.assertEqual(self.app.job("j1")["doors"][0]["hand"], "left")
+
     def test_never_overwrites_someone_elses_file(self):
         self.app.save_machine({**self.machine, "confirmed": True})
         self.job(door())

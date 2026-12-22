@@ -101,7 +101,7 @@ def placements(door: Door, library: dict, machine: Machine):
             face("lockface", "Lock, face", lock, height)
     handle = find(door.handle)
     if handle:
-        face("handle", "Handle", handle, height if door.handle_height is None else door.handle_height)
+        face("handle", "Barrel", handle, height if door.handle_height is None else door.handle_height)
 
     rank = {key: i for i, key in enumerate(door.order)}
     result.sort(key=lambda p: rank.get(p.key, len(rank)))

@@ -1,13 +1,10 @@
-import { html, useEffect, useRef, useState, api, duration, mm, newId, plural, readFile } from "./lib.js";
-import { Button, Check, Dialog, Icon, Menu, Num, Pick, Segment, Text, useHistory, useUndoKeys } from "./ui.js";
+import { html, useEffect, useRef, useState, api, duration, mm, newId } from "./lib.js";
+import { Button, Check, Dialog, Icon, Num, Pick, Segment, Text, useHistory, useUndoKeys } from "./ui.js";
 import { Viewport } from "./viewport.js";
 import { Board, TOOLS } from "./board.js";
-import { Thumb, bounds, sideOf } from "./shapes.js";
+import { bounds, sideOf } from "./shapes.js";
 
-const KINDS = [["hinge", "Hinges"], ["lock", "Locks"], ["handle", "Handles"]];
 const SHAPE = { slot: "Slot", pocket: "Pocket", hole: "Hole", groove: "Groove" };
-
-const blank = (kind) => ({ id: newId(), kind, name: `New ${kind}`, notes: "", ref: "center", datum: 0, backset: 50, offset: 0, features: [], gcode: "", params: {}, placeholders: [] });
 
 function CutPanel({ hardware, cut, side, machine, change, remove, duplicate, order }) {
   const set = (values) => change(cut.id, values);
@@ -58,7 +55,7 @@ function ItemPanel({ item, set }) {
   const spots = [["top", "Top end", u0], ["middle", "Middle", (u0 + u1) / 2]];
   const spot = spots.find((s) => Math.abs(s[2] - item.datum) < 0.01)?.[0];
   return html`<section>
-    <h3>${item.kind === "hinge" ? "Hinge" : item.kind === "lock" ? "Lock" : "Handle"}</h3>
+    <h3>${item.kind === "hinge" ? "Hinge" : item.kind === "lock" ? "Lock" : "Barrel"}</h3>
     <${Text} label="Name" value=${item.name} onChange=${(name) => name.trim() && set({ name })} />
     ${item.kind !== "handle" && html`<${Pick} label="Sits" value=${item.ref} onChange=${(ref) => set({ ref })} options=${[["center", "On the middle of the edge"], ["face", "At a fixed distance from the machined face"]]} />`}
     ${item.gcode?.trim() && item.kind !== "handle" && html`<${Num} label=${item.ref === "face" ? "Start point from face" : "Start point from the middle"} value=${item.offset} onChange=${(offset) => set({ offset })} />`}
@@ -89,7 +86,7 @@ const placeholders = (source) => {
   return [...found];
 };
 
-export function HardwareScreen({ app, itemId, openItem, toast, guard }) {
+export function HardwareScreen({ app, itemId, openItem, close, toast, guard }) {
   const { library, machine } = app.state;
   const stored = library.find((h) => h.id === itemId);
   const history = useHistory(stored || null);
@@ -99,7 +96,6 @@ export function HardwareScreen({ app, itemId, openItem, toast, guard }) {
   const [grid, setGrid] = useState(0.5);
   const [answer, setAnswer] = useState(null);
   const [dialog, setDialog] = useState(null);
-  const file = useRef();
   useUndoKeys(history);
   const item = history.value;
   const loaded = useRef(itemId);
@@ -162,41 +158,16 @@ export function HardwareScreen({ app, itemId, openItem, toast, guard }) {
       toast(e.message, null, "error");
     }
   };
-  const create = async (kind) => {
-    const made = await app.saveHardware(blank(kind));
-    openItem(made.id);
-  };
-  const bring = async (request) => {
-    try {
-      const { added, notes } = await api("import_library", request);
-      await app.reload();
-      setDialog({ added, notes });
-      if (added[0]) openItem(added[0].id);
-    } catch (e) {
-      toast(e.message, null, "error");
-    }
-  };
   const cut = item?.features.find((f) => f.id === selected);
   const macro = !!item?.gcode?.trim();
   const problem = answer?.error || answer?.data?.checks.find((c) => c.level !== "note")?.text;
   const focus = item?.kind === "handle" ? "handle" : item?.kind === "lock" ? (drawnSide === "face" ? "lockface" : "lock") : "hinge1";
   const shownFocus = answer?.data?.placements.some((p) => p.key === focus) ? focus : answer?.data?.placements[0]?.key || "door";
   return html`<main class="hardware">
-    <aside class="list">
-      <div class="row pad">
-        <${Menu} label="New" icon="plus">${KINDS.map(([kind]) => html`<button type="button" key=${kind} onClick=${() => create(kind)}>${kind[0].toUpperCase() + kind.slice(1)}</button>`)}</${Menu}>
-        <${Button} icon="folder" onClick=${() => file.current.click()}>Import</${Button}>
-        <input ref=${file} type="file" hidden accept=".json" onChange=${async (e) => { const f = e.target.files[0]; e.target.value = ""; f && bring({ text: await readFile(f) }); }} />
-      </div>
-      ${app.state.old_library && !localStorage.getItem("old-library") && html`<div class="notice"><div><strong>Found your V2 library</strong><p>Bring its hinges, locks and barrels over?</p>
-        <div class="row"><${Button} kind="primary" onClick=${() => { localStorage.setItem("old-library", "1"); bring({ old: true }); }}>Import it</${Button}><${Button} kind="ghost" onClick=${() => { localStorage.setItem("old-library", "1"); app.reload(); }}>Not now</${Button}></div></div></div>`}
-      <div class="groups">${KINDS.map(([kind, title]) => html`<div key=${kind}><h3>${title}</h3>
-        <ul>${library.filter((h) => h.kind === kind).map((h) => html`<li key=${h.id}><button type="button" aria-current=${h.id === itemId} onClick=${() => openItem(h.id)}>
-          <${Thumb} hardware=${h.id === item?.id ? item : h} /><span>${h.id === item?.id ? item.name : h.name}</span></button></li>`)}</ul></div>`)}</div>
-    </aside>
     ${item ? html`
       <section class="stage">
         <div class="bar">
+          <${Button} icon="back" onClick=${close}>All hardware</${Button}>
           ${!macro && html`<div class="tools" role="toolbar" aria-label="Drawing tools">
             ${TOOLS.map(([key, name, help]) => html`<button type="button" key=${key} title=${help} aria-pressed=${mode === key} onClick=${() => setMode(key)}><${Icon} name=${key} /><span>${name}</span></button>`)}
           </div>`}
@@ -236,13 +207,9 @@ export function HardwareScreen({ app, itemId, openItem, toast, guard }) {
             <${Button} kind="ghost" icon="trash" label="Delete" onClick=${() => setDialog("delete")} />
           </div>
         </div>
-      </aside>` : html`<section class="stage hollow-stage"><p>Pick a hinge, lock or handle to see its drawing.</p></section>`}
+      </aside>` : html`<section class="stage hollow-stage"><p>This hardware is gone. Go back and pick another.</p></section>`}
     ${dialog === "delete" && html`<${Dialog} title=${`Delete ${item.name}?`} onClose=${() => setDialog(null)} footer=${html`<span class="grow"></span><${Button} onClick=${() => setDialog(null)}>Keep it</${Button}>
-        <${Button} kind="danger" onClick=${async () => { setDialog(null); await app.deleteHardware(item.id); history.reset(null); openItem(null); }}>Delete</${Button}>`}>
+        <${Button} kind="danger" onClick=${async () => { setDialog(null); await app.deleteHardware(item.id); guard.current = null; close(); }}>Delete</${Button}>`}>
       <p>Doors that use it will show a problem until you pick something else.</p></${Dialog}>`}
-    ${dialog?.added && html`<${Dialog} title=${`${plural(dialog.added.length, "item")} imported`} onClose=${() => setDialog(null)} footer=${html`<span class="grow"></span><${Button} kind="primary" onClick=${() => setDialog(null)}>Done</${Button}>`}>
-      <ul>${dialog.added.map((h) => html`<li><strong>${h.name}</strong>, ${h.gcode ? "kept as G-code" : "now a drawing"}</li>`)}</ul>
-      ${dialog.notes.length > 0 && html`<div class="notice warning"><${Icon} name="alert" /><ul>${dialog.notes.map((n) => html`<li>${n}</li>`)}</ul></div>`}
-    </${Dialog}>`}
   </main>`;
 }
