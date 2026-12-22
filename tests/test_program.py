@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from doorwizard.linuxcnc.program import simulate_approximate as simulate
+from ui.gcode_ide.program import simulate_approximate as simulate
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples/linuxcnc"
 

@@ -5,8 +5,8 @@ import math
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from doorwizard.linuxcnc.native import runtime
-from doorwizard.linuxcnc.program import simulate, simulate_approximate
+from ui.gcode_ide.linuxcnc_preview import runtime
+from ui.gcode_ide.program import simulate, simulate_approximate
 
 
 def difference(native, estimate):
