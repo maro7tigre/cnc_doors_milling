@@ -1,11 +1,12 @@
 """Interactive orthographic preview of source-indexed toolpaths."""
 
 import math
+from ..widgets.icons import TOOL, TOOL_ON, icon, icon_label, use_icon
 from .program import DEFAULT_DIAMETER
 from .door_model import Door, door_scene, profile_scene
 from .door_view import DoorView
 from PySide6.QtCore import QPointF, Qt, Signal, QTimer
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QTransform, QIcon, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QTabBar,
 )
 
+PLAY = "Play\nReplay one programmed move per step. Timing is illustrative."
 VIEWS = {"Iso": (45, -35.26438968), "XY": (0, 90), "XZ": (0, 0), "YZ": (-90, 0)}
 
 
@@ -247,8 +249,8 @@ class Simulator(QWidget):
         self.tabs = QTabBar()
         self.tabs.setDrawBase(False)
         self.tabs.setExpanding(False)
-        self.tabs.addTab("Toolpath")
-        self.tabs.addTab("3D cut" if editor.fragment else "3D door")
+        self.tabs.addTab(icon("toolpath", TOOL), "Toolpath")
+        self.tabs.addTab(icon("solid", TOOL), "3D cut" if editor.fragment else "3D door")
         self.tabs.setTabToolTip(1, "Watch the program cut the wood")
         self.tabs.setStyleSheet("QTabBar::tab {padding:4px 14px; margin:0;}")
         layout.addWidget(self.tabs)
@@ -263,43 +265,16 @@ class Simulator(QWidget):
         self.canvas.picked.connect(editor.reveal)
         self.view = QComboBox()
         self.home = QToolButton(self.canvas)
-        icon = QPixmap(32, 32)
-        icon.fill(Qt.transparent)
-        with QPainter(icon) as painter:
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(QPen(QColor("#cfecf2"), 2.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            painter.drawPolyline(
-                QPolygonF(
-                    [
-                        QPointF(x, y)
-                        for x, y in (
-                            (2, 15),
-                            (16, 3),
-                            (30, 15),
-                            (26, 12),
-                            (26, 28),
-                            (19, 28),
-                            (19, 19),
-                            (13, 19),
-                            (13, 28),
-                            (6, 28),
-                            (6, 12),
-                        )
-                    ]
-                )
-            )
-        self.home.setIcon(QIcon(icon))
+        use_icon(self.home, "home", "Reset to isometric view and fit", "#cfecf2", 18)
         self.home.setFixedSize(28, 28)
         self.home.move(8, 8)
-        self.home.setToolTip("Reset to isometric view and fit")
-        self.home.setAccessibleName("Reset view")
         self.home.clicked.connect(self.reset_view)
         self.view.addItems(list(VIEWS))
         self.view.setPlaceholderText("Free")
         self.canvas.rotated.connect(lambda: self.view.setCurrentIndex(-1))
         self.view.currentTextChanged.connect(self.change_view)
         self.view.setToolTip("View projection")
-        self.tool_label = QLabel("Tool Ø")
+        self.tool_label = icon_label("tool", "Diameter of the simulated tool", TOOL)
         self.diameter = QDoubleSpinBox()
         self.diameter.setRange(0.01, 1000)
         self.diameter.setValue(DEFAULT_DIAMETER)
@@ -320,20 +295,18 @@ class Simulator(QWidget):
         self.place.activated.connect(lambda _: self.look())
         tools.addWidget(self.place)
         fit = QToolButton()
-        fit.setText("Fit")
+        use_icon(fit, "fit", "Fit the view", TOOL)
         fit.clicked.connect(self.fit)
         tools.addWidget(fit)
         self.rapid_button = rapid = QToolButton()
-        rapid.setText("Rapids")
+        use_icon(rapid, "rapids", "Show dashed rapid travel moves", TOOL, checked=TOOL_ON)
         rapid.setCheckable(True)
         rapid.setChecked(True)
         rapid.toggled.connect(self.toggle_rapid)
-        rapid.setToolTip("Show dashed rapid travel moves")
         tools.addWidget(rapid)
         self.path_button = QToolButton()
-        self.path_button.setText("Path")
+        use_icon(self.path_button, "toolpath", "Draw the toolpath over the 3D door", TOOL, checked=TOOL_ON)
         self.path_button.setCheckable(True)
-        self.path_button.setToolTip("Draw the toolpath over the 3D door")
         self.path_button.toggled.connect(lambda on: self.door.call("showPath", on))
         tools.addWidget(self.path_button)
         self.stack = QStackedWidget()
@@ -356,9 +329,8 @@ class Simulator(QWidget):
         controls = QHBoxLayout()
         layout.addLayout(controls)
         self.play = QToolButton()
-        self.play.setText("Play")
+        use_icon(self.play, "play", PLAY, TOOL)
         self.play.setCheckable(True)
-        self.play.setToolTip("Replay one programmed move per step. Timing is illustrative.")
         self.play.toggled.connect(self.playback)
         controls.addWidget(self.play)
         self.slider = QSlider(Qt.Horizontal)
@@ -374,10 +346,7 @@ class Simulator(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         compact = self.width() < 350
-        if self.diameter.isVisibleTo(self):
-            self.tool_label.setText("Ø" if compact else "Tool Ø")
         self.diameter.setMaximumWidth(84 if compact else 110)
-        self.rapid_button.setText("G0" if compact else "Rapids")
 
     def change_diameter(self, value):
         self.canvas.diameter = value
@@ -409,11 +378,7 @@ class Simulator(QWidget):
         saved = {} if self.editor.fragment else self.editor.tool_diameters
         own = self.in_3d() and bool(saved)
         self.diameter.setVisible(self.own_diameter and not own)
-        self.tool_label.setVisible(self.own_diameter)
-        self.tool_label.setText("Tool Ø from profiles" if own else "Tool Ø")
-        self.tool_label.setToolTip(
-            "\n".join(f"{kind.capitalize()}: {d:g} mm" for kind, d in saved.items()) if own else ""
-        )
+        self.tool_label.setVisible(self.own_diameter and not own)
 
     def load_door(self):
         """Hand the current moves to the 3D view, once per program."""
@@ -501,7 +466,7 @@ class Simulator(QWidget):
             self.timer.start(160)
         else:
             self.timer.stop()
-        self.play.setText("Pause" if playing else "Play")
+        use_icon(self.play, "pause" if playing else "play", PLAY, TOOL, checked=TOOL_ON)
 
     def advance(self):
         self.slider.setValue(self.slider.value() + 1)

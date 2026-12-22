@@ -3,6 +3,7 @@ import math
 import os
 from pathlib import Path
 import re
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -10,14 +11,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+from PySide6.QtWidgets import QAbstractButton, QApplication, QDialog, QLabel, QMessageBox
 
 from ui.dialogs.type_editor import TypeEditor
 from ui.gcode_ide.door_model import Door, door_scene
 from ui.gcode_ide.program import simulate
+from ui.main_window import MainWindow
 from ui.generator import Cut, Design, generate, presets
 from ui.generator.dialog import GeneratorDialog
+from ui.generator.design import parse_size
 from ui.widgets.custom_editor import CustomEditor
+from ui.widgets.variable_editor import VariableEditor
 
 EXAMPLES = Path(__file__).parents[1] / "examples/linuxcnc"
 KINDS = ("hinge", "lock", "barrel")
@@ -129,30 +133,92 @@ class Templates(unittest.TestCase):
         cls.app = QApplication.instance() or QApplication([])
 
     def test_profile_fields_cover_the_sizes(self):
+        fields = VariableEditor()
+        fields.update_variables(generate(presets("hinge")["Concealed hinge"]))
+        self.assertEqual({k: v.text() for k, v in fields.variables.items()},
+                         {"L1": "111", "L2": "23.5", "L3": "7", "L4": "77.5", "L5": "37"})
+        words = [label.text() for label in fields.findChildren(QLabel)]
+        self.assertIn("Plate width, Body width", words)
+
+    def test_names_that_start_with_l_are_custom_fields(self):
         fields = CustomEditor()
-        fields.update_customs(generate(presets("lock")["Mortise lock"]))
-        self.assertEqual(list(sorted(fields.customs))[:4], ["Faceplate along", "Faceplate depth", "Faceplate length", "Faceplate width"])
-        self.assertEqual(fields.customs["Lock body depth"].text(), "83")
         fields.update_customs("{L1:7} {L12} {$door_depth} {Lock:3} {slow feed:10}")
         self.assertEqual(sorted(fields.customs), ["Lock", "slow feed"])
 
     def test_a_profile_can_change_a_size(self):
         design = presets("hinge")["Concealed hinge"]
-        source = generate(design).replace("{Plate length:111}", "140")
+        source = generate(design).replace("{L1:111}", "140")
         design.cut("Plate").length = 140
         self.assertEqual(run(design, source=source).moves[-5].points, run(design).moves[-5].points)
 
     def test_profile_sizes_that_cannot_be_cut_stop_the_program(self):
         design = presets("hinge")["Concealed hinge"]
-        for old, new in (("{Body width:23.5}", "12"), ("{depth per pass:5}", "0"), ("{Plate length:111}", "20")):
+        design.bind(design, "step", "L9")
+        for old, new in (("{L2:23.5}", "12"), ("{L9:5}", "0"), ("{L1:111}", "20")):
+            self.assertIn(old, generate(design))
             program = run(design, source=generate(design).replace(old, new))
             self.assertFalse(program.complete, new)
 
+    def test_older_profiles_use_the_default_of_a_new_variable(self):
+        fill = MainWindow.replace_profile_variables
+        self.assertEqual(fill(None, "{L1:7} {L2:-3} {Slow feed:9} {L3} {$door_depth}", {"L1": "8", "L2": ""}, {}),
+                         "8 -3 9 {L3} {$door_depth}")
+
+    def test_the_profile_can_choose_the_tool(self):
+        types = {"T": {"tool_diameter": 15, "generator": {"design": {"names": {"tool": "L6"}}}}}
+        for values, diameter in (({"L6": "12"}, 12), ({}, 15), ({"L6": "x"}, 15)):
+            window = SimpleNamespace(
+                hinges_profiles={"P": {"type": "T", "l_variables": values}}, hinges_types=types,
+                locks_profiles={}, locks_types={}, barrels_profiles={}, barrels_types={},
+                get_dollar_variable=lambda name: "P")
+            self.assertEqual(MainWindow.get_tool_diameters(window), {"hinge": diameter})
+
     def test_fixed_sizes(self):
         design = presets("hinge")["Concealed hinge"]
-        design.adjustable = False
+        design.fix_all()
         self.assertNotIn("{", generate(design))
         self.assertTrue(run(design).complete)
+
+    def test_what_can_be_typed(self):
+        for text, size in {
+            "111": ("", 111), "7,5 mm": ("", 7.5), "-80": ("", -80), "L1:111": ("L1", 111), "{l2 : 3.5}": ("L2", 3.5),
+            "L1=111 mm": ("L1", 111), "L1 111": ("L1", 111), "L3": ("L3", None), "L4:-20": ("L4", -20),
+            "slow feed:900 mm/min": ("slow feed", 900),
+        }.items():
+            self.assertEqual(parse_size(text), size, text)
+        for text in ("", "11o", "L1:", "L1:x", "{$door_depth}", "1:2", "a}b:1"):
+            with self.assertRaises(ValueError, msg=text):
+                parse_size(text)
+
+    def test_sizes_that_share_a_variable(self):
+        design = presets("hinge")["Concealed hinge"]
+        plate, body = design.cuts
+        design.set(body, "width", 26)
+        self.assertEqual((plate.width, body.width), (26, 26))
+        design.bind(body, "depth", "L3")
+        self.assertEqual(body.depth, 7)
+        design.bind(body, "depth", "L3", 9)
+        self.assertEqual(plate.depth, 9)
+        with self.assertRaises(ValueError):
+            design.bind(design, "feed", "L3")
+        design.bind(plate, "along", "L1")
+        self.assertEqual(plate.along, 111)
+        with self.assertRaises(ValueError):
+            design.bind(plate, "along", "L1", -5)
+        center = design.center(plate)
+        design.shift(plate, "along", -5)
+        self.assertEqual((plate.along, plate.length, "along" in plate.names), (-5, 111, False), center)
+        design.bind(body, "depth", "", 30)
+        self.assertEqual((plate.depth, body.depth, design.next_name()), (9, 30, "L5"))
+
+    def test_drawings_of_the_first_version_keep_their_fields(self):
+        data = {"version": 1, "kind": "hinge", "adjustable": True, "tool": 15,
+                "cuts": [{"name": "Plate", "length": 111, "width": 23.5, "depth": 7, "along": 0, "across": 2}]}
+        source = generate(Design.from_dict(data))
+        for field in ("{Plate length:111}", "{Plate across:2}", "{tool diameter:15}", "{depth per pass:5}"):
+            self.assertIn(field, source)
+        self.assertNotIn("{Plate along", source)
+        self.assertNotIn("{", generate(Design.from_dict(data | {"adjustable": False})))
 
     def test_whole_door(self):
         values = {"door_height": 2100, "door_width": 900, "door_depth": 40, "hinge_z_position": 6,
@@ -208,14 +274,20 @@ class Window(unittest.TestCase):
         dialog.show()
         return dialog
 
+    def type(self, dialog, key, text):
+        box = dialog.sizes[key]
+        box.selectAll()
+        QTest.keyClicks(box, text)
+        QTest.keyClick(box, Qt.Key_Return)
+
     def test_draw_type_and_undo(self):
         dialog = self.open("hinge")
         self.assertFalse(dialog.use.isEnabled())
         dialog.add("slot")
         cut = dialog.current
-        dialog.length.setValue(120)
+        self.type(dialog, "length", "120")
         self.assertEqual((cut.length, dialog.list.count()), (120, 1))
-        dialog.tool.setValue(50)
+        self.type(dialog, "tool", "50")
         self.assertIn("does not fit", dialog.message.text())
         self.assertFalse(dialog.use.isEnabled())
         dialog.undo()
@@ -227,6 +299,40 @@ class Window(unittest.TestCase):
         self.assertEqual(dialog.design.cuts, [])
         dialog.redo()
         self.assertEqual(len(dialog.design.cuts), 1)
+
+    def test_variables_in_the_size_boxes(self):
+        dialog = self.open("hinge")
+        dialog.add("slot")
+        self.type(dialog, "length", "L1:111")
+        dialog.build()
+        self.assertIn("{L1:111} (Slot length)", dialog.source)
+        self.assertEqual(dialog.sizes["length"].text(), "L1:111 mm")
+        dialog.sizes["width"].switch.trigger()
+        self.assertEqual(dialog.current.names, {"length": "L1", "width": "L2"})
+        dialog.add("slot")
+        self.type(dialog, "length", "L1")
+        QTest.keyClick(dialog.sizes["length"], Qt.Key_Up)
+        self.assertEqual([c.length for c in dialog.design.cuts], [112, 112])
+        self.type(dialog, "feed", "L1")
+        self.assertIn("another variable", dialog.message.text())
+        self.assertEqual(dialog.sizes["feed"].text(), "1500 mm/min")
+        steps = len(dialog.past)
+        self.type(dialog, "depth", "7x")
+        self.assertIn("L1:111", dialog.message.text())
+        self.assertEqual((dialog.sizes["depth"].text(), len(dialog.past)), ("10 mm", steps))
+        self.type(dialog, "length", "90")
+        self.assertEqual([c.length for c in dialog.design.cuts], [112, 90])
+        dialog.undo()
+        self.assertEqual(dialog.current.names["length"], "L1")
+        dialog.change_all(False)
+        self.assertEqual([c.names for c in dialog.design.cuts], [{}, {}])
+
+    def test_every_picture_button_has_words(self):
+        dialog = self.open("lock", presets("lock")["Mortise lock"])
+        buttons = [b for b in dialog.findChildren(QAbstractButton) if not b.icon().isNull()]
+        self.assertGreater(len(buttons), 15)
+        for button in buttons:
+            self.assertTrue(button.text() or button.toolTip(), button)
 
     def test_drag_on_the_drawing(self):
         dialog = self.open("lock", presets("lock")["Mortise lock"])
@@ -240,7 +346,8 @@ class Window(unittest.TestCase):
         QTest.mouseRelease(board, Qt.LeftButton, Qt.NoModifier, handle - QPoint(0, 20))
         body = dialog.design.cuts[1]
         self.assertAlmostEqual(body.depth, 83 - 20 / scale, delta=0.6)
-        self.assertEqual(dialog.depth.value(), body.depth)
+        self.assertEqual(dialog.sizes["depth"].value, body.depth)
+        self.assertEqual(body.names["depth"], "L7")
         self.assertEqual(len(dialog.past), 1)
         dialog.undo()
         self.assertEqual(dialog.design.cuts[1].depth, 83)

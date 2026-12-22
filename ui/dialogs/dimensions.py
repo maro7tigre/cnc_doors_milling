@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
 )
+from ..widgets.icons import use_icon
 from ..gcode_ide.cut_views import defaults, cut_sheet
 from ..gcode_ide.snapshots import SIZE, encode_image, decode_image
 
@@ -228,8 +229,8 @@ class DimensionDialog(QDialog):
         tools.addWidget(hint)
         actions = QHBoxLayout()
         tools.addLayout(actions)
-        self.undo = QPushButton("Undo")
-        self.remove = QPushButton("Delete")
+        self.undo = use_icon(QPushButton(), "undo", "Undo")
+        self.remove = use_icon(QPushButton(), "delete", "Delete the selected arrow")
         actions.addWidget(self.undo)
         actions.addWidget(self.remove)
         self.refresh = QPushButton("Use current simulation")

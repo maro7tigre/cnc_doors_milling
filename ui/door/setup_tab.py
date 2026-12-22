@@ -12,6 +12,7 @@ from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QDoubleValidator, QPixmap, QFont
 import os
 
+from ..widgets.icons import use_icon
 from ..widgets.themed_widgets import (ThemedSplitter, ThemedLabel, ThemedRadioButton,
                                     ThemedGroupBox, PurpleButton, GreenButton,
                                     ThemedCheckBox, ThemedSpinBox, ThemedLineEdit)
@@ -308,8 +309,8 @@ class SetupTab(QWidget):
         nav_layout = QHBoxLayout()
         nav_layout.addStretch()
 
-        self.back_button = PurpleButton("← Back")
-        self.next_button = GreenButton("Next →")
+        self.back_button = use_icon(PurpleButton(), "back", "Back to the profiles", "#BB86FC", 26)
+        self.next_button = use_icon(GreenButton(), "next", "Next, generate the files", "#23c87b", 26)
 
         nav_layout.addWidget(self.back_button)
         nav_layout.addWidget(self.next_button)
@@ -901,13 +902,11 @@ class SetupTab(QWidget):
         self._ss_file_label.setMinimumWidth(0)
         file_row.addWidget(self._ss_file_label, 1)
 
-        browse_btn = PurpleButton("Browse")
-        browse_btn.setFixedWidth(72)
+        browse_btn = use_icon(PurpleButton(), "open_sheet", "Open a spreadsheet", "#BB86FC")
         browse_btn.clicked.connect(self._on_browse_spreadsheet)
         file_row.addWidget(browse_btn)
 
-        create_btn = PurpleButton("Create")
-        create_btn.setFixedWidth(72)
+        create_btn = use_icon(PurpleButton(), "new_sheet", "Create a spreadsheet", "#BB86FC")
         create_btn.clicked.connect(self._on_create_spreadsheet)
         file_row.addWidget(create_btn)
         layout.addLayout(file_row)
@@ -939,7 +938,7 @@ class SetupTab(QWidget):
         layout.addLayout(info_row)
 
         # Row 3: Pick button
-        self._ss_pick_btn = GreenButton("Pick Row")
+        self._ss_pick_btn = use_icon(GreenButton(), "pick_row", "Pick a door from the spreadsheet", "#23c87b", 26)
         self._ss_pick_btn.setEnabled(bool(self._spreadsheet_file))
         self._ss_pick_btn.clicked.connect(self._on_pick_spreadsheet)
         layout.addWidget(self._ss_pick_btn)

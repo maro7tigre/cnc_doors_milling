@@ -68,6 +68,8 @@ The simulator has two tabs, the toolpath and the door being cut.
 
 ## Usage
 
+The buttons are pictures of what they do. Hold the mouse over one to read its name.
+
 ### Workflow
 
 1. **Profile Selection tab**
@@ -132,31 +134,36 @@ INI includes, HAL, remaps, live parameter files, random tool changers and tool d
 
 ### Editing and simulating G-code
 
-In the type editor, switch between **Profile** (name and images) and **Simulation** on the left. Drag the divider to adjust the width. The G-code stays on the right. Use **File** to open or save a G-code file and **Variables** to insert a placeholder.
+In the type editor, switch between **Profile** (name and images) and **Simulation** on the left. Drag the divider to adjust the width. The G-code stays on the right. Use the folder button to open or save a G-code file and the **{$}** button to insert a placeholder.
 
-In other editors, click **Simulator** to show or hide the path. **Ctrl+Shift+P** toggles the simulator in either layout. The preview updates as you edit. Select a line or range to highlight its moves in yellow. Click a path to jump back to its source. Repeated clicks cycle through overlapping lines. In a door template, inserted profile paths point to the placeholder line. In generated files, they point to the expanded lines.
+In other editors, the button at the left end of the toolbar shows or hides the simulator. **Ctrl+Shift+P** toggles the simulator in either layout. The preview updates as you edit. Select a line or range to highlight its moves in yellow. Click a path to jump back to its source. Repeated clicks cycle through overlapping lines. In a door template, inserted profile paths point to the placeholder line. In generated files, they point to the expanded lines.
 
-- Use **Iso**, **XY**, **XZ** or **YZ** to change the projection. Scroll to zoom, left-drag to pan and right-drag to rotate. **Fit** keeps the angle. The home icon restores the default isometric view. **Rapids** switches dashed travel moves on or off.
-- Set **Tool Ø** in millimeters (default 15). The shading illustrates the cutter width. The simulator uses this diameter for LinuxCNC parameter `#5410` with simulated tools. Imported tools supply their own interpreter values. The drawing width still follows the diameter control. Saving a type remembers its diameter for its previews. The setting does not edit the G-code or the machine tool table.
-- Use **Play** or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
+- Use **Iso**, **XY**, **XZ** or **YZ** to change the projection. Scroll to zoom, left-drag to pan and right-drag to rotate. The frame button fits the view and keeps the angle. The home button restores the default isometric view. The dashed arrow switches rapid travel moves on or off.
+- Set the tool diameter, beside the cutter picture, in millimeters (default 15). The shading illustrates the cutter width. The simulator uses this diameter for LinuxCNC parameter `#5410` with simulated tools. Imported tools supply their own interpreter values. The drawing width still follows the diameter control. Saving a type remembers its diameter for its previews. The setting does not edit the G-code or the machine tool table.
+- Press play or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
 - Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
 - Door Setup draws the programmed profile feeds on the side strips and face. Solid markers remain where contour data is unavailable.
 
 ### Generate the G-code from a drawing
 
-Create or edit a profile and click **New with the G-code generator…** beside the types. For an existing type, use **G-code generator…** under its name.
+Create or edit a profile and click the pencil button beside the types. For an existing type, use the same button under its name.
 
 ![G-code generator](preview/generator.png)
 
-1. Pick a ready made drawing in **Start from**, or add a slot, a pocket or a hole.
-1. Drag it on the drawing, or type its sizes. **Position** can centre a cut in an earlier one, so it stays centred when sizes change.
+1. Add a slot, a pocket or a hole with the first three buttons, or pick a ready made drawing with the fourth.
+1. Drag it on the drawing, or type its sizes. The position list can centre a cut in an earlier one, so it stays centred when sizes change.
 1. Set the tool, feeds and depth per pass, and check the 3D cut. The line at the bottom says what to fix.
 1. Click **Use this G-code**, name the type and press **OK**.
 
-- With **Profiles can change the sizes**, each size is a field in the profile editor, such as `Plate length`. One type then covers a whole range of hinges. Renaming a cut renames its fields, so saved profiles go back to the sizes in the drawing.
+- Type `111` for a fixed size, or `L1:111` for a size that every profile can change, with 111 as its default. The lock or sliders inside each box switch between the two, and the two buttons under the cut do it for the whole drawing. The tool, the feeds and the depth per pass work the same way.
+- Use the same variable in several boxes to keep them equal, such as `L2` for the width of both the plate and the body. Changing one changes them all. Type just `L2` to take the value it already has.
+- The profile editor shows what each variable is for. Profiles saved before a variable was added use its default.
+
+![Profile editor](preview/profile.png)
+
 - The dashed **X** and **Z** (or **Y**) lines are the positions set in Door Setup.
-- **Tool Ø** must be the real diameter of the cutter. The path is computed from it, without G41/G42 and without reading the tool table.
-- Each cut ramps in along its middle, clears outwards and finishes on the wall, climb milling on both hands with a clockwise spindle. **Drill it out first** adds a row of plunges for deep lock bodies.
+- The tool diameter must be the real diameter of the cutter. The path is computed from it, without G41/G42 and without reading the tool table.
+- Each cut ramps in along its middle, clears outwards and finishes on the wall, climb milling on both hands with a clockwise spindle. The drill button adds a row of plunges for deep lock bodies.
 - A size that cannot be cut, such as a slot narrower than the tool, stops the program with an error before that cut starts.
 - The drawing is saved with the type. Changes made by hand in the G-code are not read back into it.
 
@@ -164,11 +171,11 @@ The code expects a door program like the examples. It starts 20 mm off the surfa
 
 ### Watch the door being cut
 
-Open the **3D door** tab in the simulator. **Play** and the slider work as in the toolpath, and the G-code line follows.
+Open the **3D door** tab in the simulator. The play button and the slider work as in the toolpath, and the G-code line follows.
 
-- Choose a hinge, the lock or the barrel from the list to look at it up close. **Fit** resets the view and **Path** draws the toolpath over the wood.
+- Choose a hinge, the lock or the barrel from the list to look at it up close. The frame button resets the view and the path button draws the toolpath over the wood.
 - Left-drag to turn, right-drag to pan, scroll to zoom.
-- Each cut uses the **Tool Ø** saved with its profile type. In the type editor the tab is called **3D cut** and shows the profile on an offcut.
+- Each cut uses the tool diameter saved with its profile type, or the one the profile sets. In the type editor the tab is called **3D cut** and shows the profile on an offcut.
 - Yellow notes report cuts that do not land where Door Setup draws them. In the example door templates the lock starts above the door face and the barrel is measured from the hinge edge. The 3D view cannot see tool offsets, so check these on the machine.
 - Travel between cuts is only shown in the toolpath tab.
 
@@ -182,10 +189,10 @@ The default preview starts at XYZ zero in millimeters with coincident work and m
 
 Missing type and profile images use a simulation snapshot. A profile uses its own L and custom values. Uploaded images take priority. Hover over a yellow triangle in the top-left corner for errors or incomplete simulations.
 
-Click **Set…** beside **Dimension preview** in the type or profile editor. A type drawing is shared by its profiles until a profile saves its own drawing.
+Click the arrow button beside **Dimension preview** in the type or profile editor. A type drawing is shared by its profiles until a profile saves its own drawing.
 
 - **Cut views** estimates the material swept by a flat end mill in three orthographic views. Choose the direction into the stock and the surface coordinate in mm, then click **Rebuild**. The defaults for G18 hinge and lock profiles assume the example templates' 20 mm approach. Confirm these settings for your setup. Feed segments below the surface contribute to the estimate. Rapids, tool compensation, actual stock edges, fixtures and spindle state are excluded. The drawing cannot verify the finished part.
-- **Simulation** starts with the toolpath snapshot. In the type editor, rotate the simulator before opening **Set…** to choose the angle.
+- **Simulation** starts with the toolpath snapshot. In the type editor, rotate the simulator before opening it to choose the angle.
 - Drag between endpoints and type a label. Hold Shift to constrain the arrow to horizontal or vertical. Select a line in the list to rename or delete it. Undo restores a removed arrow or the previous background.
 - **Save** uses the active view. Confirm the outer dialog to keep the drawing in the profile set. Its snapshot and labels stay fixed when values change. Rebuild or use the current simulation to replace the background and redraw the arrows. Labels are manual, not calculated measurements.
 
@@ -196,7 +203,7 @@ Templates use two kinds of placeholders:
 - **`{L1}`, `{L2:default}`, `{feed_rate:1000}`** — resolved from whichever profile is active for that component. These live inside a type's template; the placeholders you write there define the input fields shown when creating a profile of that type.
 - **`{$door_height}`, `{$lock_x_position}`, ...** — door-wide values set once in the Door Setup tab and shared across every template. `{$hinges_gcode}`, `{$lock_gcode}`, `{$barrel_gcode}` are a special case: they embed the resolved G-code of the active hinge/lock/barrel profile.
 
-Click the **`?`** button in the G-code editor for the full list of available `$` variables.
+Click the **{$}** button in the G-code editor for the full list of available `$` variables.
 
 ### Example Templates
 
@@ -231,7 +238,7 @@ cnc_doors_milling/
     ├── generator/           # Drawing to G-code
     ├── gcode_ide/           # LinuxCNC-aware G-code editor
     ├── dialogs/             # Profile/type editors, $variable reference, spreadsheet picker, etc.
-    └── widgets/             # Shared/themed UI components
+    └── widgets/             # Shared/themed UI components, icons
 ```
 
 Output files are exported to `~/CNC/Output/` by default.

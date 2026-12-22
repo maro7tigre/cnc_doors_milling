@@ -6,13 +6,14 @@ interpreter does the arithmetic. Left doors mirror X through `#<_x_sign>`.
 """
 
 import hashlib
+import unicodedata
 
 from .design import THROUGH
 
 APPROACH = 20  # the door templates stop this far from the surface
 NEAR = 2  # rapids end this far from the surface
 O_WORDS = {"hinge": 1000, "lock": 2000, "barrel": 3000}
-EXTRAS = {"feed": "cut feed", "plunge": "plunge feed", "step": "depth per pass", "tool": "tool diameter"}
+LABELS = {"feed": "cut feed", "plunge": "plunge feed", "step": "depth per pass", "tool": "tool diameter"}
 
 
 def fingerprint(source):
@@ -21,6 +22,11 @@ def fingerprint(source):
 
 def number(value):
     return f"{value:.4f}".rstrip("0").rstrip(".") if value else "0"
+
+
+def comment(text):
+    """Text that every G-code reader accepts, so accents go."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 
 
 def generate(design):
@@ -37,28 +43,31 @@ def generate(design):
         "(--- sizes ---)",
     ]
 
-    def variable(name, label, value):
-        out.append(f"#<{name}> = " + (f"{{{label}:{number(value)}}}" if design.adjustable else number(value)))
+    def variable(parameter, label, owner, key):
+        value, name = number(getattr(owner, key)), owner.names.get(key)
+        # The profile editor shows the comment next to the variable.
+        out.append(f"#<{parameter}> = {f'{{{name}:{value}}}' if name else value} ({comment(label)})")
 
     positions = {}
     for n, cut in enumerate(design.cuts, 1):
         name = cut.name
         if cut.shape == "hole":
-            variable(f"l{n}", f"{name} diameter", cut.length)
+            variable(f"l{n}", f"{name} diameter", cut, "length")
         else:
-            variable(f"l{n}", f"{name} length", cut.length)
-            variable(f"w{n}", f"{name} width", cut.width)
+            variable(f"l{n}", f"{name} length", cut, "length")
+            variable(f"w{n}", f"{name} width", cut, "width")
         if cut.shape == "pocket":
-            variable(f"r{n}", f"{name} corner radius", cut.radius)
+            variable(f"r{n}", f"{name} corner radius", cut, "radius")
         if cut.through:
             out.append(f"#<d{n}> = [{{$door_depth}} + {number(THROUGH)}]")
         else:
-            variable(f"d{n}", f"{name} depth", cut.depth)
+            variable(f"d{n}", f"{name} depth", cut, "depth")
         shift = []
-        for key, value in (("along", cut.along), ("across", cut.across)):
-            if value:
-                variable(f"{key}{n}", f"{name} {key}", value)
-            shift.append(f" + #<{key}{n}>" if value else "")
+        for key in ("along", "across"):
+            used = getattr(cut, key) or key in cut.names
+            if used:
+                variable(f"{key}{n}", f"{name} {key}", cut, key)
+            shift.append(f" + #<{key}{n}>" if used else "")
         w = f"#<l{n}>" if cut.shape == "hole" else f"#<w{n}>"
         host = design.cut(cut.inside) if cut.inside else None
         if host:
@@ -69,8 +78,8 @@ def generate(design):
         positions[name] = (a + shift[0], b + shift[1])
 
     out.append("(--- machining ---)")
-    for key, label in EXTRAS.items():
-        variable(key, label, getattr(design, key))
+    for key, label in LABELS.items():
+        variable(key, label, design, key)
     out += [
         "#<rt> = [#<tool>/2]",
         "#<over> = [#<tool>*0.45]",
@@ -105,7 +114,7 @@ def generate(design):
         down = "-" if edge else "+"
         out += [
             "",
-            f"(--- {n}. {cut.name.encode('ascii', 'ignore').decode()}, {cut.shape} ---)",
+            f"(--- {n}. {comment(cut.name)}, {cut.shape} ---)",
             f"#<l> = #<l{n}>",
             f"#<w> = {w}",
             f"#<cx> = [#<x0> + #<s>*[{a}]]",

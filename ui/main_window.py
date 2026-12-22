@@ -895,7 +895,8 @@ class MainWindow(QMainWindow):
                     pattern = rf'\{{{re.escape(var_name)}(?::[^}}]+)?\}}'
                     result = re.sub(pattern, str(value), result)
 
-        return result
+        # A variable added to the type after the profile was saved has only its default
+        return re.sub(r'\{(?!\$)[^{}:]+:([^{}]+)\}', r'\1', result)
 
     # MARK: - Getters
 
@@ -991,6 +992,13 @@ class MainWindow(QMainWindow):
             data = getattr(self, kind + "s_types").get(profile.get("type")) or {}
             if "tool_diameter" in data:
                 diameters[kind] = data["tool_diameter"]
+            # A drawing can leave the tool to the profile
+            name = ((data.get("generator") or {}).get("design") or {}).get("names", {}).get("tool")
+            values = {**(profile.get("custom_variables") or {}), **(profile.get("l_variables") or {})}
+            try:
+                diameters[kind] = float(values[name])
+            except (KeyError, TypeError, ValueError):
+                pass
         return diameters
 
     def get_dollar_variable(self, name: str = None):

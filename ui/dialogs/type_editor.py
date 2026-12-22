@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 import os
 
+from ..widgets.icons import use_icon
 from ..widgets.themed_widgets import PurpleButton, ThemedLabel, ThemedLineEdit, ThemedSplitter
 from ..widgets.simple_widgets import ClickableImageLabel, PlaceholderPixmap
 from ..gcode_ide import GCodeEditor
@@ -110,8 +111,8 @@ class TypeEditor(QDialog):
         left_layout.addWidget(ThemedLabel("Type Name:"))
         self.name_edit = ThemedLineEdit()
         left_layout.addWidget(self.name_edit)
-        self.generator_button = PurpleButton("G-code generator…")
-        self.generator_button.setToolTip("Draw slots, pockets and holes and get the G-code")
+        self.generator_button = use_icon(
+            PurpleButton(), "draw", "G-code generator\nDraw slots, pockets and holes and get the G-code", "#BB86FC", 34)
         self.generator_button.setAutoDefault(False)
         self.generator_button.clicked.connect(self.open_generator)
         left_layout.addWidget(self.generator_button)
@@ -132,15 +133,14 @@ class TypeEditor(QDialog):
         header.addWidget(ThemedLabel("Dimension preview"))
         header.addStretch()
         self.set_button = QToolButton()
-        self.set_button.setText("Set…")
+        use_icon(self.set_button, "dimension", "Draw labeled arrows on a simulation snapshot", "#86ead4")
         self.set_button.setStyleSheet("QToolButton {color:#86ead4; padding:4px 12px; background:#284943; border-radius:4px;}")
-        self.set_button.setToolTip("Draw labeled arrows on a simulation snapshot")
         self.set_button.clicked.connect(self.set_dimensions)
         header.addWidget(self.set_button)
         left_layout.addLayout(header)
         self.preview_label = ClickableImageLabel((200, 200))
         self.preview_label.clicked.connect(self.select_preview)
-        self.preview_label.setToolTip("Click to load an image or use Set to draw dimensions")
+        self.preview_label.setToolTip("Click to load an image or use the arrow button to draw dimensions")
         self.image_label.setToolTip("Click to choose a custom image")
         self.set_placeholder_preview()
         left_layout.addWidget(self.preview_label, alignment=Qt.AlignCenter)
@@ -164,7 +164,7 @@ class TypeEditor(QDialog):
             "L variables: {L1}, {L2:default}\n"
             "Custom variables: {custom_var:default}\n"
             "$ variables: {$door_height}, {$lock_x_position}, etc.\n\n"
-            "Click Variables to see all available $ variables."
+            "Click {$} to see all available $ variables."
         )
         
         # Connect to variable changes

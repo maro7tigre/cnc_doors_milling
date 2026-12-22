@@ -7,6 +7,7 @@ Now with relative path support for images within the profiles directory.
 
 from PySide6.QtWidgets import QDialog, QWidget, QHBoxLayout, QVBoxLayout, QDialogButtonBox, QMessageBox, QFileDialog, QToolButton
 from PySide6.QtCore import Qt, QTimer
+from ..widgets.icons import use_icon
 from ..gcode_ide.snapshots import snapshot, thumbnail, uploaded, show_warning, profile_program
 from ..gcode_ide.program import DEFAULT_DIAMETER
 from .dimensions import DimensionDialog, annotated_image
@@ -126,11 +127,13 @@ class ProfileEditor(QDialog):
         
         # Variables editor
         self.variable_editor = VariableEditor()
+        self.variable_editor.setMinimumWidth(230)
         self.variable_editor.setVisible(False)
         variables_splitter.addWidget(self.variable_editor)
         
         # Custom editor
         self.custom_editor = CustomEditor()
+        self.custom_editor.setMinimumWidth(230)
         self.custom_editor.setVisible(False)
         variables_splitter.addWidget(self.custom_editor)
         
@@ -155,9 +158,8 @@ class ProfileEditor(QDialog):
         header.addWidget(title_label)
         header.addStretch()
         self.set_button = QToolButton()
-        self.set_button.setText("Set…")
+        use_icon(self.set_button, "dimension", "Draw dimensions for this profile only", "#86ead4")
         self.set_button.setStyleSheet("QToolButton {color:#86ead4; padding:4px 12px; background:#284943; border-radius:4px;}")
-        self.set_button.setToolTip("Draw dimensions for this profile only")
         self.set_button.setEnabled(False)
         self.set_button.clicked.connect(self.set_dimensions)
         header.addWidget(self.set_button)

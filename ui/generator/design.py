@@ -3,6 +3,10 @@
 Lengths are mm. `along` runs down the door from the X line, `across` runs away from the machined
 face for hinges and locks, or towards the lock edge for barrels, from the Z or Y line.
 Those lines are where the door template starts the profile.
+
+A size is a fixed number, or the default of a variable that every profile can change. `names`
+holds the variable of each such size, so {"length": "L1"} with a length of 111 becomes `{L1:111}`.
+Sizes with the same variable always have the same value.
 """
 
 from dataclasses import asdict, dataclass, field, fields, replace
@@ -10,7 +14,31 @@ import math
 import re
 
 SHAPES = ("slot", "pocket", "hole")
+SIZES = ("length", "width", "radius", "depth", "along", "across")
+POSITIONS = ("along", "across")
+EXTRAS = ("feed", "plunge", "step", "tool")
+SPEEDS = ("feed", "plunge")
 THROUGH = 1.0  # how far a through cut goes past the back of the door
+
+
+def parse_size(text):
+    """(variable, value) typed in a size box: `111`, `L1:111`, `{L1:111}` or just `L1`.
+
+    The variable is "" for a fixed size, and the value is None when only a variable was typed.
+    Raises ValueError with the reason when it is none of these.
+    """
+    text = text.replace("mm/min", "").replace("mm", "").strip().strip("{}").strip()
+    amount = r"[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)"
+    if re.fullmatch(amount, text):
+        return "", float(text.replace(",", "."))
+    match = re.fullmatch(rf"([Ll]\d+)(?:\s*[:=\s]\s*({amount}))?", text) or re.fullmatch(
+        rf"([^\W\d_][\w .-]*?)\s*(?:[:=]\s*({amount}))?", text)
+    if not match:
+        raise ValueError("Type a size like 111, or a variable with its default like L1:111")
+    name, value = match.groups()
+    if re.fullmatch(r"l\d+", name):
+        name = name.upper()
+    return name, float(value.replace(",", ".")) if value else None
 
 
 @dataclass
@@ -28,6 +56,12 @@ class Cut:
     across: float = 0.0
     from_top: bool = True  # `along` is the top end, not the middle
     from_edge: bool = True  # `across` is the edge nearest the face, not the middle
+    names: dict = field(default_factory=dict)
+
+    def keys(self):
+        """The sizes this shape really has."""
+        unused = {"slot": ("radius",), "hole": ("width", "radius")}.get(self.shape, ())
+        return [k for k in SIZES if k not in unused and not (k == "depth" and self.through)]
 
     def size(self):
         return (self.length, self.length) if self.shape == "hole" else (self.length, self.width)
@@ -46,10 +80,67 @@ class Design:
     feed: float = 1500.0
     plunge: float = 500.0
     step: float = 5.0
-    adjustable: bool = True  # sizes become fields of every profile
+    names: dict = field(default_factory=dict)
 
     def cut(self, name):
         return next((c for c in self.cuts if c.name == name), None)
+
+    def sizes(self):
+        """(owner, key) of every size in the drawing."""
+        return [(c, k) for c in self.cuts for k in c.keys()] + [(self, k) for k in EXTRAS]
+
+    def users(self, name):
+        return [(o, k) for o, k in self.sizes() if o.names.get(k) == name]
+
+    def next_name(self):
+        used = {o.names.get(k) for o, k in self.sizes()}
+        return next(f"L{n}" for n in range(1, len(used) + 2) if f"L{n}" not in used)
+
+    def set(self, owner, key, value):
+        """Change a value, and with it every size that shares its variable."""
+        name = owner.names.get(key)
+        together = self.users(name) if name else [(owner, key)]
+        if len(together) > 1 and any(k not in POSITIONS for _, k in together):
+            value = max(value, 0.1)
+        for other, k in together:
+            setattr(other, k, value)
+
+    def bind(self, owner, key, name, value=None):
+        """Give a size its variable, or fix it when `name` is empty.
+
+        Without a value it takes the one the variable already has. Raises ValueError when the
+        variable cannot be shared.
+        """
+        others = [(o, k) for o, k in self.users(name) if (o, k) != (owner, key)] if name else []
+        if any((k in SPEEDS) != (key in SPEEDS) for _, k in others):
+            raise ValueError(f"{name} cannot be a size and a speed at once, use another variable")
+        if value is None:
+            value = getattr(others[0][0], others[0][1]) if others else getattr(owner, key)
+        together = others + [(owner, key)]
+        if value < 0 and any(k not in POSITIONS for _, k in together):
+            raise ValueError(f"{name or 'This size'} must be more than 0")
+        owner.names.pop(key, None)
+        if name:
+            owner.names[key] = name
+        for other, k in together:
+            setattr(other, k, value)
+
+    def free_all(self):
+        """Give every size of the cuts a variable of its own, except the ones that have one."""
+        for cut in self.cuts:
+            for key in cut.keys():
+                if key not in cut.names and (key not in POSITIONS or getattr(cut, key)):
+                    cut.names[key] = self.next_name()
+
+    def fix_all(self):
+        for owner in (self, *self.cuts):
+            owner.names.clear()
+
+    def shift(self, cut, key, value):
+        """Move one cut. A position shared with other sizes becomes its own, so they stay."""
+        if len(self.users(cut.names.get(key, ""))) > 1:
+            del cut.names[key]
+        setattr(cut, key, round(value, 3))
 
     def center(self, cut):
         """Middle of a cut, measured from the start lines."""
@@ -88,8 +179,8 @@ class Design:
         a, b = self.center(cut)
         length, width = cut.size()
         cut.inside = ""
-        cut.along = round(a - (length / 2 if cut.from_top else 0), 3)
-        cut.across = round(b - (width / 2 if cut.from_edge else 0), 3)
+        self.shift(cut, "along", a - (length / 2 if cut.from_top else 0))
+        self.shift(cut, "across", b - (width / 2 if cut.from_edge else 0))
 
     def remove(self, cut):
         for other in self.cuts:
@@ -142,7 +233,7 @@ class Design:
         return found
 
     def to_dict(self):
-        return {"version": 1, **asdict(self)}
+        return {"version": 2, **asdict(self)}
 
     @classmethod
     def from_dict(cls, data):
@@ -152,6 +243,12 @@ class Design:
             cuts = [Cut(**{k: v for k, v in c.items() if k in known}) for c in data["cuts"]]
             own = {f.name for f in fields(cls)} - {"cuts"}
             design = cls(cuts=cuts, **{k: v for k, v in data.items() if k in own})
+            if data.get("version", 1) < 2 and data.get("adjustable", True):
+                design._name_like_version_1()
+            for owner in (design, *cuts):
+                for name in owner.names.values():
+                    if not name or re.search(r"[{}:$]", name):
+                        raise ValueError("Unknown variable in the drawing")
             for cut in cuts:
                 numbers = (cut.length, cut.width, cut.radius, cut.depth, cut.along, cut.across)
                 if cut.shape not in SHAPES or not all(math.isfinite(n) for n in numbers):
@@ -162,8 +259,20 @@ class Design:
             raise ValueError("Not a generator drawing") from exc
         return design
 
+    def _name_like_version_1(self):
+        """Version 1 named every size after its cut, and saved profiles use those names."""
+        words = {"radius": "corner radius", "feed": "cut feed", "plunge": "plunge feed",
+                 "step": "depth per pass", "tool": "tool diameter"}
+        for owner, key in self.sizes():
+            if owner is self:
+                self.names[key] = words[key]
+            elif key not in POSITIONS or getattr(owner, key):
+                word = "diameter" if owner.shape == "hole" and key == "length" else words.get(key, key)
+                owner.names[key] = f"{owner.name} {word}"
+
     def copy(self):
-        return replace(self, cuts=[replace(c) for c in self.cuts])
+        cuts = [replace(c, names=dict(c.names)) for c in self.cuts]
+        return replace(self, cuts=cuts, names=dict(self.names))
 
 
 def new_cut(design, shape):
@@ -181,12 +290,19 @@ def new_cut(design, shape):
 
 
 def presets(kind):
-    """Ready made drawings, sized like the example templates."""
+    """Ready made drawings, sized like the example templates, with a variable for each size."""
+    found = _drawings(kind)
+    for design in found.values():
+        design.free_all()
+    return found
+
+
+def _drawings(kind):
     if kind == "hinge":
         return {
             "Concealed hinge": Design(kind, [
-                Cut("Plate", length=111, width=23.5, depth=7),
-                Cut("Body", length=77.5, width=23.5, depth=37, inside="Plate"),
+                Cut("Plate", length=111, width=23.5, depth=7, names={"width": "L2"}),
+                Cut("Body", length=77.5, width=23.5, depth=37, inside="Plate", names={"width": "L2"}),
             ]),
             "Leaf hinge": Design(kind, [
                 Cut("Leaf", "pocket", length=100, width=30, radius=8, depth=3),

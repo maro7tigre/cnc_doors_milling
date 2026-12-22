@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QPlainTextEdit, QWidget, QApplication, QFileDialo
 from PySide6.QtGui import QShortcut, QKeySequence, QColor, QFont, QSyntaxHighlighter, QTextCursor, QPainter, QPalette, QTextCharFormat, QTextFormat
 from PySide6.QtCore import QSize, Qt, Signal, QTimer, QObject, QRunnable, QThreadPool
 import re
+from ..widgets.icons import TOOL, TOOL_ON, use_icon
 from . import machine_config
 from .program import Program, simulate
 from .simulator import Simulator
@@ -640,15 +641,13 @@ class GCodeEditor(QPlainTextEdit):
         layout.setContentsMargins(6, 4, 6, 4)
         layout.setSpacing(3)
         self.sim_button = QToolButton()
-        self.sim_button.setText("Simulator")
-        self.sim_button.setToolTip("Show or hide the programmed toolpath (Ctrl+Shift+P)")
+        use_icon(self.sim_button, "simulator", "Show or hide the simulator (Ctrl+Shift+P)", TOOL, checked=TOOL_ON)
         self.sim_button.setCheckable(True)
         self.sim_button.toggled.connect(self.toggle_simulator)
         layout.addWidget(self.sim_button)
         self.help_button = QToolButton()
-        self.help_button.setText("Variables")
+        use_icon(self.help_button, "variables", "Show available $ variables", TOOL)
         self.help_button.clicked.connect(self.show_dollar_variables_help)
-        self.help_button.setToolTip("Show available $ variables")
         layout.addWidget(self.help_button)
         layout.addStretch()
         self.backend = QToolButton()
@@ -670,7 +669,7 @@ class GCodeEditor(QPlainTextEdit):
 
     def add_file_menu(self, open_file, save_file):
         button = QToolButton(self.toolbar)
-        button.setText("File ▾")
+        use_icon(button, "file", "Open or save a G-code file", TOOL)
         button.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(button)
         menu.addAction("Open G-code…", open_file)
@@ -723,8 +722,6 @@ class GCodeEditor(QPlainTextEdit):
     def layout_panels(self):
         cr = self.contentsRect()
         height = 42
-        compact = cr.width() < 410
-        self.help_button.setText("$" if compact else "Variables")
         self.problems.setMaximumWidth(max(64, cr.width()-175))
         self.help_button.setVisible(not self.isReadOnly() or bool(self.dollar_variables_info))
         right = bottom = 0
@@ -1039,7 +1036,7 @@ class GCodeEditor(QPlainTextEdit):
         self.schedule_analysis()
         text = self.toPlainText()
         # Match {LETTER+DIGITS} with optional :default — the template convention
-        pattern = r'\{([A-Z]\d+)(?::([0-9.]+))?\}'
+        pattern = r'\{([A-Z]\d+)(?::(-?[0-9.]+))?\}'
         matches = re.findall(pattern, text)
 
         new_variables = []

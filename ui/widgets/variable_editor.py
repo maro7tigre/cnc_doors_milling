@@ -84,6 +84,15 @@ class VariableEditor(QWidget):
             if var_name not in unique_vars:
                 unique_vars[var_name] = default
         
+        # A comment at the end of the line says what its variable is for
+        hints = {}
+        for line in gcode.splitlines():
+            comment = re.search(r'\(([^()]+)\)\s*$', line)
+            for var_name in re.findall(r'\{(L\d+)(?::[^}]*)?\}', line) if comment else ():
+                words = hints.setdefault(var_name, [])
+                if comment.group(1).strip() not in words:
+                    words.append(comment.group(1).strip())
+
         # Create editors - FIXED: Sort numerically instead of alphabetically
         for var_name in self._sort_l_variables(unique_vars.keys()):
             default = unique_vars[var_name]
@@ -106,6 +115,11 @@ class VariableEditor(QWidget):
             var_layout.addWidget(line_edit)
             
             self.vars_layout.addWidget(var_widget)
+            if hints.get(var_name):
+                hint = ThemedLabel(", ".join(hints[var_name]))
+                hint.setWordWrap(True)
+                hint.setStyleSheet("QLabel {color: #9aa3bd; padding: 0 0 6px 66px;}")
+                self.vars_layout.addWidget(hint)
             self.variables[var_name] = line_edit
         
         # Add stretch

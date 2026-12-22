@@ -47,7 +47,7 @@ class ProfileGCodeDialog(QDialog):
             self.gcode_editor.setPlaceholderText(
                 "Enter G-code with $ variables:\n"
                 "{$door_height}, {$lock_x_position}, {$hinge1_x_position}, etc.\n\n"
-                "Click Variables to see all available $ variables."
+                "Click {$} to see all available $ variables."
             )
         layout.addWidget(self.gcode_editor, 1)
         

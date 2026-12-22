@@ -154,16 +154,16 @@ class Board(QWidget):
             return round(round(value / snap) * snap, 3)
 
         if action == "move":
-            cut.along = rounded(along + delta.x() / scale)
-            cut.across = rounded(across + delta.y() / scale)
+            self.design.set(cut, "along", rounded(along + delta.x() / scale))
+            self.design.set(cut, "across", rounded(across + delta.y() / scale))
         elif action == "depth":
-            cut.depth = max(snap, rounded(depth + delta.y() / scale))
+            self.design.set(cut, "depth", max(snap, rounded(depth + delta.y() / scale)))
         else:
             # The far side holds still when the position is measured to it.
             fixed = not cut.inside and (cut.from_top if action == "length" else cut.from_edge)
             reach = (delta.x() if action == "length" else delta.y()) / scale * (1 if fixed else 2)
             value = max(1.0, rounded((length if action == "length" else width) + reach))
-            setattr(cut, action, value)
+            self.design.set(cut, action, value)
         self.changed.emit()
         self.update()
 
@@ -239,7 +239,7 @@ class Board(QWidget):
         self.draw_lines(p, v)
         if not self.design.cuts:
             p.setPen(TEXT)
-            p.drawText(edges, Qt.AlignCenter, "Add a slot, a pocket or a hole,\nor pick a ready made one in Start from")
+            p.drawText(edges, Qt.AlignCenter, "Add a slot, a pocket or a hole,\nor open the ready made ones next to them")
         if self.current in self.design.cuts:
             p.setPen(QPen(ACTIVE, 2))
             p.drawRect(self.section_rect(self.current))
@@ -259,16 +259,20 @@ class Board(QWidget):
         p.drawText(QPointF(self.x(v["a1"]) - 12, y - 4), "Y" if self.design.kind == "barrel" else "Z")
 
     def draw_sizes(self, p, cut):
+        def text(key):
+            name = cut.names.get(key)
+            return f"{name}:{getattr(cut, key):g}" if name else f"{getattr(cut, key):g}"
+
         (a, b), (length, width) = self.design.center(cut), cut.size()
         y = self.y(self.view()["b1"]) + 18
         x0, x1 = self.x(a - length / 2), self.x(a + length / 2)
-        self.arrow(p, QPointF(x0, y), QPointF(x1, y), ("Ø " if cut.shape == "hole" else "") + f"{length:g}")
+        self.arrow(p, QPointF(x0, y), QPointF(x1, y), ("Ø " if cut.shape == "hole" else "") + text("length"))
         if cut.shape != "hole":
             x = x1 + 16
-            self.arrow(p, QPointF(x, self.y(b - width / 2)), QPointF(x, self.y(b + width / 2)), f"{width:g}")
+            self.arrow(p, QPointF(x, self.y(b - width / 2)), QPointF(x, self.y(b + width / 2)), text("width"))
         box = self.section_rect(cut)
         x = box.right() + 16
-        self.arrow(p, QPointF(x, box.top()), QPointF(x, box.bottom()), "through" if cut.through else f"{cut.depth:g}")
+        self.arrow(p, QPointF(x, box.top()), QPointF(x, box.bottom()), "through" if cut.through else text("depth"))
 
     @staticmethod
     def arrow(p, a, b, text):
@@ -282,5 +286,6 @@ class Board(QWidget):
         middle = (a + b) / 2
         width = p.fontMetrics().horizontalAdvance(text) + 8
         box = QRectF(middle.x() - width / 2, middle.y() - 8, width, 16) if flat else QRectF(middle.x() + 5, middle.y() - 8, width, 16)
+        box.moveRight(min(box.right(), p.window().right() - 2))
         p.fillRect(box, QColor(20, 24, 33, 215))
         p.drawText(box, Qt.AlignCenter, text)

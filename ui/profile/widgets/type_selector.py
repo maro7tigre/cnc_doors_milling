@@ -6,6 +6,7 @@ Horizontal scrollable type selector with selection state preservation.
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QDialog, QMessageBox
 from PySide6.QtCore import Signal, Qt
+from ...widgets.icons import use_icon
 from ...widgets.themed_widgets import PurpleButton, ThemedLabel, ThemedScrollArea
 from .type_item import TypeItem
 from ...gcode_ide.snapshots import update_card
@@ -45,7 +46,7 @@ class TypeSelector(QWidget):
         header = QHBoxLayout()
         header.addWidget(title)
         header.addStretch()
-        draw = PurpleButton("New with the G-code generator…")
+        draw = use_icon(PurpleButton(), "draw", "Draw a new type with the G-code generator", "#BB86FC", 30)
         draw.setAutoDefault(False)
         draw.clicked.connect(lambda: self.add_new_type(draw=True))
         header.addWidget(draw)

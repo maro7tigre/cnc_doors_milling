@@ -1,30 +1,31 @@
 """The generator window: cuts and sizes on the left, the drawing, and what it cuts on the right."""
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel,
+    QAbstractItemView, QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel,
     QListWidgetItem, QMenu, QMessageBox, QScrollArea, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..gcode_ide import GCodeEditor
+from ..widgets.icons import icon, icon_label, use_icon
 from ..widgets.themed_widgets import (
-    GreenButton, PurpleButton, ThemedCheckBox, ThemedGroupBox, ThemedLabel, ThemedLineEdit,
-    ThemedListWidget, ThemedSplitter,
+    GreenButton, PurpleButton, ThemedGroupBox, ThemedLineEdit, ThemedListWidget, ThemedSplitter,
 )
 from .board import Board
-from .design import Design, new_cut, presets
+from .design import EXTRAS, SIZES, Design, new_cut, presets
 from .gcode import generate
+from .size_box import SizeBox
 
 STYLE = """
     GeneratorDialog, QScrollArea, QWidget#fields {background-color: #282a36; color: #ffffff;}
-    QDoubleSpinBox, QComboBox {background-color: #1d1f28; color: #ffffff; border: 1px solid #6f779a;
+    SizeBox, QComboBox {background-color: #1d1f28; color: #ffffff; border: 1px solid #6f779a;
         border-radius: 4px; padding: 4px; min-height: 18px;}
-    QDoubleSpinBox:focus, QComboBox:focus {border: 1px solid #BB86FC;}
-    QDoubleSpinBox:disabled, QComboBox:disabled {background-color: #0d0f18; color: #6f779a;}
+    SizeBox:focus, QComboBox:focus {border: 1px solid #BB86FC;}
     QComboBox QAbstractItemView {background-color: #1d1f28; color: #ffffff; selection-background-color: #44475c;}
     QToolButton {color: #ffffff; background: #44475c; border: 0; border-radius: 4px; padding: 6px 10px;}
     QToolButton:hover {background: #6f779a;}
+    QToolButton:checked {background: #254940;}
     QToolButton:disabled {color: #6f779a; background: #33364a;}
     QToolButton::menu-indicator {image: none;}
     QMenu {background: #1d1f28; color: #ffffff; border: 1px solid #6f779a;}
@@ -48,6 +49,7 @@ class GeneratorDialog(QDialog):
         self.current = self.design.cuts[0] if self.design.cuts else None
         self.past, self.future = [], []
         self.loading = False
+        self.refusal = ""  # why the last typed size was not taken
         self.source = ""
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -84,16 +86,15 @@ class GeneratorDialog(QDialog):
     def create_toolbar(self):
         row = QHBoxLayout()
         for shape in ("slot", "pocket", "hole"):
-            button = PurpleButton(f"+ {shape.capitalize()}")
+            button = use_icon(PurpleButton(), f"add_{shape}", f"Add a {shape}", "#BB86FC", 30)
             button.setAutoDefault(False)
             button.clicked.connect(lambda _, s=shape: self.add(s))
             row.addWidget(button)
-        start = QToolButton()
-        start.setText("Start from ▾")
+        start = use_icon(QToolButton(), "ready_made", "Start from a ready made drawing", size=30)
         start.setPopupMode(QToolButton.InstantPopup)
         menu = QMenu(start)
         for name in presets(self.kind):
-            menu.addAction(name, lambda n=name: self.start_from(n))
+            menu.addAction(icon(self.kind), name, lambda n=name: self.start_from(n))
         start.setMenu(menu)
         row.addWidget(start)
         row.addStretch()
@@ -102,21 +103,26 @@ class GeneratorDialog(QDialog):
             (self.undo_button, "Undo", self.undo, QKeySequence.Undo),
             (self.redo_button, "Redo", self.redo, QKeySequence.Redo),
         ):
-            button.setText(text)
+            use_icon(button, text.lower(), f"{text} ({QKeySequence(keys).toString()})", size=26)
             button.clicked.connect(action)
             QShortcut(keys, self).activated.connect(action)
             row.addWidget(button)
         return row
 
-    def number(self, key, low, high, step=1.0, suffix=" mm", decimals=2, owner=None):
-        spin = QDoubleSpinBox()
-        spin.setRange(low, high)
-        spin.setDecimals(decimals)
-        spin.setSingleStep(step)
-        spin.setSuffix(suffix)
-        spin.setKeyboardTracking(False)
-        spin.valueChanged.connect(lambda value: self.edit(key, value, owner))
-        return spin
+    def size_box(self, key, title, step=1.0, unit="mm", low=0.1):
+        box = SizeBox(title, step, unit, low)
+        box.committed.connect(lambda name, value: self.bind(key, name, value))
+        box.stepped.connect(lambda value: self.resize_to(key, value))
+        box.switched.connect(lambda: self.switch(key))
+        box.refused.connect(self.refuse)
+        self.sizes[key] = box
+        return box
+
+    def choice(self, name, tip, action, checkable=True):
+        button = use_icon(QToolButton(), name, tip, size=24, checked="#86ead4" if checkable else None)
+        button.setCheckable(checkable)
+        button.clicked.connect(action)
+        return button
 
     def create_fields(self):
         panel = QWidget(objectName="fields")
@@ -126,6 +132,7 @@ class GeneratorDialog(QDialog):
         box = ThemedGroupBox("Cuts, in milling order")
         inside = QVBoxLayout(box)
         self.list = ThemedListWidget()
+        self.list.setIconSize(QSize(22, 22))
         self.list.setFixedHeight(118)
         self.list.setSelectionMode(QAbstractItemView.SingleSelection)
         self.list.currentRowChanged.connect(self.pick_row)
@@ -133,10 +140,10 @@ class GeneratorDialog(QDialog):
         row = QHBoxLayout()
         self.up, self.down, self.delete = QToolButton(), QToolButton(), QToolButton()
         for button, text, action in (
-            (self.up, "↑ Up", lambda: self.move(-1)), (self.down, "↓ Down", lambda: self.move(1)),
-            (self.delete, "Delete", self.remove),
+            (self.up, "up", lambda: self.move(-1)), (self.down, "down", lambda: self.move(1)),
+            (self.delete, "delete", self.remove),
         ):
-            button.setText(text)
+            use_icon(button, text, {"up": "Mill it earlier", "down": "Mill it later", "delete": "Delete this cut"}[text])
             button.clicked.connect(action)
             row.addWidget(button)
         row.insertStretch(2)
@@ -146,52 +153,66 @@ class GeneratorDialog(QDialog):
         self.cut_box = ThemedGroupBox("Selected cut")
         self.cut_form = form = QFormLayout(self.cut_box)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        form.setLabelAlignment(Qt.AlignCenter)
+        self.sizes, self.pictures = {}, {}
         self.name = ThemedLineEdit()
+        self.name.setToolTip("Name of the cut")
+        self.name.setAccessibleName("Name of the cut")
         self.name.editingFinished.connect(self.rename)
-        self.length = self.number("length", 0.1, 3000)
-        self.width_field = self.number("width", 0.1, 3000)
-        self.radius = self.number("radius", 0, 500, 0.5)
-        self.depth = self.number("depth", 0, 500)
-        self.through = ThemedCheckBox("Through the door")
-        self.drill = ThemedCheckBox("Drill it out first")
-        self.drill.setToolTip("A row of plunges before the passes. Good for deep lock bodies.")
+        form.addRow(icon_label("edit", "Name"), self.name)
+        for key, title in (("length", "Length"), ("width", "Width"), ("radius", "Corner radius"), ("depth", "Depth")):
+            low = 0 if key == "radius" else 0.1
+            self.pictures[key] = icon_label(key, title)
+            form.addRow(self.pictures[key], self.size_box(key, title, 0.5 if key == "radius" else 1, low=low))
+        self.through = self.choice("through", "Cut through the door", lambda on: self.edit("through", on))
+        self.drill = self.choice(
+            "drill", "Drill it out first\nA row of plunges before the passes. Good for deep lock bodies.",
+            lambda on: self.edit("drill", on))
+        ways = QHBoxLayout()
+        ways.addWidget(self.drill)
+        ways.addWidget(self.through)
+        ways.addStretch()
+        form.addRow("", ways)
         self.position = QComboBox()
-        self.along = self.number("along", -3000, 3000)
-        self.across = self.number("across", -3000, 3000)
-        self.from_top, self.from_edge = QComboBox(), QComboBox()
-        side = "Y line" if self.kind == "barrel" else "Z line"
-        self.from_top.addItems(["to its top end", "to its middle"])
-        self.from_edge.addItems(["to its near edge", "to its middle"])
-        self.length_label, self.along_label = ThemedLabel("Length"), ThemedLabel("From X line")
-        self.across_label = ThemedLabel(f"From {side}")
-        for label, field in (
-            ("Name", self.name), (self.length_label, self.length), ("Width", self.width_field),
-            ("Corner radius", self.radius), ("Depth", self.depth), ("", self.through), ("", self.drill),
-            ("Position", self.position), (self.along_label, self.along), ("", self.from_top),
-            (self.across_label, self.across), ("", self.from_edge),
-        ):
-            form.addRow(ThemedLabel(label) if isinstance(label, str) else label, field)
-        self.through.toggled.connect(lambda on: self.edit("through", on))
-        self.drill.toggled.connect(lambda on: self.edit("drill", on))
+        self.position.setToolTip("On its own, or centred in an earlier cut")
+        self.position.setAccessibleName("Position")
         self.position.activated.connect(self.place)
-        self.from_top.activated.connect(lambda i: self.measure("from_top", i == 0))
-        self.from_edge.activated.connect(lambda i: self.measure("from_edge", i == 0))
+        form.addRow(icon_label("position", "Position"), self.position)
+        self.references = {}
+        side = "Y" if self.kind == "barrel" else "Z"
+        for key, line, reference, near, tip in (
+            ("along", "X", "from_top", "to_end", "top end"), ("across", side, "from_edge", "to_edge", "near edge"),
+        ):
+            title = f"Distance from the {line} line"
+            box_, row = self.size_box(key, title, low=-3000), QHBoxLayout()
+            row.addWidget(box_, 1)
+            first = self.choice(near, f"Measured to its {tip}", lambda _, r=reference: self.measure(r, True))
+            middle = self.choice("to_middle" if key == "along" else "to_center", "Measured to its middle",
+                                 lambda _, r=reference: self.measure(r, False))
+            row.addWidget(first)
+            row.addWidget(middle)
+            self.references[reference] = first, middle
+            self.pictures[key] = icon_label(key, title)
+            form.addRow(self.pictures[key], row)
+        hint = QLabel("111 is fixed. <span style='color:#86ead4'>L1:111</span> can change in every profile.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #9aa3bd;")
+        row = QHBoxLayout()
+        row.addWidget(hint, 1)
+        row.addWidget(self.choice("fixed", "Fix every size of the drawing", lambda: self.change_all(False), False))
+        row.addWidget(self.choice("adjustable", "Give every size of the cuts an L variable",
+                                  lambda: self.change_all(True), False))
+        form.addRow(row)
         layout.addWidget(self.cut_box)
 
         box = ThemedGroupBox("Tool and feeds")
         form = QFormLayout(box)
-        self.tool = self.number("tool", 0.1, 200, owner="design")
-        self.tool.setToolTip("The real diameter of the cutter. The path is worked out from it.")
-        self.feed = self.number("feed", 1, 30000, 100, " mm/min", 0, "design")
-        self.plunge = self.number("plunge", 1, 30000, 100, " mm/min", 0, "design")
-        self.step = self.number("step", 0.1, 200, 0.5, owner="design")
-        for label, field in (("Tool Ø", self.tool), ("Cut feed", self.feed),
-                             ("Plunge feed", self.plunge), ("Depth per pass", self.step)):
-            form.addRow(ThemedLabel(label), field)
-        self.adjustable = ThemedCheckBox("Profiles can change the sizes")
-        self.adjustable.setToolTip("Every size becomes a field when you make a profile of this type.")
-        self.adjustable.toggled.connect(lambda on: self.edit("adjustable", on, "design"))
-        form.addRow(self.adjustable)
+        form.setLabelAlignment(Qt.AlignCenter)
+        for key, title, step, unit in (
+            ("tool", "Real diameter of the cutter", 1, "mm"), ("feed", "Cut feed", 100, "mm/min"),
+            ("plunge", "Plunge feed", 100, "mm/min"), ("step", "Depth per pass", 0.5, "mm"),
+        ):
+            form.addRow(icon_label(key, title), self.size_box(key, title, step, unit))
         layout.addWidget(box)
         layout.addStretch()
         scroll = QScrollArea()
@@ -213,8 +234,9 @@ class GeneratorDialog(QDialog):
         if self.main_window:
             self.editor.set_dollar_variables_info(self.main_window.get_dollar_variable())
         self.editor.program_changed.connect(lambda _: self.report())
-        self.tabs.addTab(self.editor, "G-code")
+        self.tabs.addTab(self.editor, icon("gcode"), "G-code")
         self.editor.attach_simulation_tab(self.tabs)
+        self.tabs.setTabIcon(1, icon("simulator"))
         simulator = self.editor.simulator
         # The tool is chosen on the left. A second field for it here could disagree.
         simulator.lock_diameter()
@@ -253,8 +275,8 @@ class GeneratorDialog(QDialog):
 
     # Changing the design
 
-    def remember(self):
-        self.past.append((self.design.copy(), self.index()))
+    def remember(self, state=None):
+        self.past.append(state or (self.design.copy(), self.index()))
         del self.past[:-100]
         self.future.clear()
 
@@ -274,12 +296,46 @@ class GeneratorDialog(QDialog):
     def redo(self):
         self.travel(self.future, self.past)
 
-    def edit(self, key, value, owner=None):
-        target = self.design if owner else self.current
-        if self.loading or target is None or getattr(target, key) == value:
+    def edit(self, key, value):
+        if self.loading or self.current is None or getattr(self.current, key) == value:
             return
         self.remember()
-        setattr(target, key, value)
+        setattr(self.current, key, value)
+        if key == "through":
+            self.current.names.pop("depth", None)
+        self.show_design()
+
+    def owner(self, key):
+        return self.design if key in EXTRAS else self.current
+
+    def refuse(self, reason):
+        self.refusal = reason
+        self.report()
+
+    def bind(self, key, name, value):
+        """Take what was typed in a size box."""
+        before = self.design.copy(), self.index()
+        try:
+            self.design.bind(self.owner(key), key, name, value)
+        except ValueError as exc:
+            self.show_design(rebuild=False)
+            self.refuse(str(exc))
+            return
+        if before[0] != self.design:
+            self.remember(before)
+        self.show_design()
+
+    def resize_to(self, key, value):
+        self.remember()
+        self.design.set(self.owner(key), key, value)
+        self.show_design()
+
+    def switch(self, key):
+        self.bind(key, "" if key in self.owner(key).names else self.design.next_name(), None)
+
+    def change_all(self, adjustable):
+        self.remember()
+        self.design.free_all() if adjustable else self.design.fix_all()
         self.show_design()
 
     def rename(self):
@@ -295,6 +351,8 @@ class GeneratorDialog(QDialog):
         host = self.position.itemData(index)
         if host:
             self.current.inside, self.current.along, self.current.across = host, 0.0, 0.0
+            self.current.names.pop("along", None)
+            self.current.names.pop("across", None)
         else:
             self.design.detach(self.current)
         self.show_design()
@@ -302,13 +360,14 @@ class GeneratorDialog(QDialog):
     def measure(self, key, first):
         """Change what a position is measured to, without moving the cut."""
         if self.current is None or getattr(self.current, key) == first:
+            self.show_design(rebuild=False)
             return
         self.remember()
         a, b = self.design.center(self.current)
         setattr(self.current, key, first)
         moved = self.design.center(self.current)
-        self.current.along = round(self.current.along + a - moved[0], 3)
-        self.current.across = round(self.current.across + b - moved[1], 3)
+        self.design.shift(self.current, "along" if key == "from_top" else "across",
+                          self.current.along + a - moved[0] if key == "from_top" else self.current.across + b - moved[1])
         self.show_design()
 
     def add(self, shape):
@@ -352,13 +411,14 @@ class GeneratorDialog(QDialog):
 
     def show_design(self, rebuild=True):
         self.loading = True
+        self.refusal = ""
         design, cut = self.design, self.current
         self.list.clear()
         for c in design.cuts:
             length, width = c.size()
             size = f"Ø{length:g}" if c.shape == "hole" else f"{length:g} × {width:g}"
             deep = "through" if c.through else f"{c.depth:g} deep"
-            self.list.addItem(QListWidgetItem(f"{c.name}   {size}, {deep}"))
+            self.list.addItem(QListWidgetItem(icon(c.shape, "#BB86FC"), f"{c.name}   {size}, {deep}"))
         self.list.setCurrentRow(self.index())
         index = self.index()
         self.up.setEnabled(index > 0)
@@ -367,31 +427,31 @@ class GeneratorDialog(QDialog):
         self.cut_box.setVisible(cut is not None)
         if cut:
             self.name.setText(cut.name)
-            for key, field in (("length", self.length), ("width", self.width_field), ("radius", self.radius),
-                               ("depth", self.depth), ("along", self.along), ("across", self.across)):
-                field.setValue(getattr(cut, key))
+            for key in SIZES:
+                self.sizes[key].show_size(cut.names.get(key, ""), getattr(cut, key))
             self.through.setChecked(cut.through)
             self.drill.setChecked(cut.drill)
-            self.length_label.setText("Diameter" if cut.shape == "hole" else "Length")
+            round_ = cut.shape == "hole"
+            self.describe("length", "diameter" if round_ else "length", "Diameter" if round_ else "Length")
             self.position.clear()
             self.position.addItem("On its own", "")
             for host in design.hosts(cut):
                 self.position.addItem(f"Centred in {host.name}", host.name)
             self.position.setCurrentIndex(max(0, self.position.findData(cut.inside)))
-            self.from_top.setCurrentIndex(0 if cut.from_top else 1)
-            self.from_edge.setCurrentIndex(0 if cut.from_edge else 1)
-            self.along_label.setText("Shift along" if cut.inside else "From X line")
-            self.across_label.setText("Shift across" if cut.inside else f"From {'Y' if self.kind == 'barrel' else 'Z'} line")
+            for key, buttons in self.references.items():
+                for button, first in zip(buttons, (True, False)):
+                    button.setChecked(getattr(cut, key) == first)
+                    button.setVisible(not cut.inside)
+            side = "Y" if self.kind == "barrel" else "Z"
+            for key, line in (("along", "X"), ("across", side)):
+                self.describe(key, key, f"Shift {key} the door from {cut.inside}" if cut.inside
+                              else f"Distance from the {line} line")
             form = self.cut_form
-            form.setRowVisible(self.width_field, cut.shape != "hole")
-            form.setRowVisible(self.radius, cut.shape == "pocket")
-            form.setRowVisible(self.through, self.kind == "barrel")
-            form.setRowVisible(self.depth, not cut.through)
-            form.setRowVisible(self.from_top, not cut.inside)
-            form.setRowVisible(self.from_edge, not cut.inside)
-        for key in ("tool", "feed", "plunge", "step"):
-            getattr(self, key).setValue(getattr(design, key))
-        self.adjustable.setChecked(design.adjustable)
+            for key in ("width", "radius", "depth"):
+                form.setRowVisible(self.sizes[key], key in cut.keys())
+            self.through.setVisible(self.kind == "barrel")
+        for key in EXTRAS:
+            self.sizes[key].show_size(design.names.get(key, ""), getattr(design, key))
         self.undo_button.setEnabled(bool(self.past))
         self.redo_button.setEnabled(bool(self.future))
         self.board.design, self.board.current = design, cut
@@ -400,6 +460,13 @@ class GeneratorDialog(QDialog):
         self.report()
         if rebuild:
             self.timer.start()
+
+    def describe(self, key, picture, title):
+        label = self.pictures[key]
+        label.setPixmap(icon(picture, "#dbe5f7").pixmap(QSize(24, 24)))
+        label.setToolTip(title)
+        label.setAccessibleName(title)
+        self.sizes[key].setAccessibleName(title)
 
     def build(self):
         self.timer.stop()
@@ -417,7 +484,9 @@ class GeneratorDialog(QDialog):
             errors = [i.message for i in program.issues if not i.warning] or ["The preview could not finish"]
         notes = [text for _, text in self.design.warnings(self.board.thickness, self.board.line)]
         self.use.setEnabled(not errors)
-        if errors:
+        if self.refusal:
+            color, text = "#ff8999", self.refusal
+        elif errors:
             color, text = "#ff8999" if self.design.cuts else "#9aa3bd", errors[0]
         elif notes:
             color, text = "#efbe79", "\n".join(notes[:3])
@@ -430,7 +499,7 @@ class GeneratorDialog(QDialog):
         # A size still being typed counts, and may turn out to be wrong.
         self.setFocus()
         self.build()
-        if self.design.errors():
+        if self.refusal or self.design.errors():
             self.report()
             return
         super().accept()

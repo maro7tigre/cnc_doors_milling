@@ -10,6 +10,7 @@ from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QFont
 import os
 
+from ..widgets.icons import use_icon
 from ..widgets.themed_widgets import (ThemedSplitter, ThemedLabel, ThemedLineEdit, ThemedGroupBox,
                                     PurpleButton, GreenButton, OrangeButton)
 from .widgets.generated_file_item import GeneratedFileItem
@@ -68,7 +69,7 @@ class GenerateTab(QWidget):
 
         toolbar_layout.addStretch()
 
-        self.generate_button = GreenButton("Generate Files")
+        self.generate_button = use_icon(GreenButton(), "generate", "Generate the files of both doors", "#23c87b", 30)
         toolbar_layout.addWidget(self.generate_button)
 
         # Main content - two side-by-side file cards
@@ -102,11 +103,11 @@ class GenerateTab(QWidget):
         self.output_path.setReadOnly(True)
         output_layout.addWidget(self.output_path)
 
-        browse_button = PurpleButton("Browse")
+        browse_button = use_icon(PurpleButton(), "folder", "Choose the output folder", "#BB86FC", 26)
         browse_button.clicked.connect(self.browse_output_dir)
         output_layout.addWidget(browse_button)
 
-        self.export_button = OrangeButton("Export Files")
+        self.export_button = use_icon(OrangeButton(), "export", "Export both files to the output folder", "#ff8c00", 26)
         self.export_button.clicked.connect(self.export_files)
         output_layout.addWidget(self.export_button)
 
@@ -116,7 +117,7 @@ class GenerateTab(QWidget):
 
         nav_layout.addStretch()
 
-        back_button = PurpleButton("← Back")
+        back_button = use_icon(PurpleButton(), "back", "Back to the door setup", "#BB86FC", 26)
         back_button.clicked.connect(self.back_clicked)
         nav_layout.addWidget(back_button)
 
