@@ -4,16 +4,16 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from ui.gcode_ide.linuxcnc_preview import runtime
-from ui.gcode_ide.program import simulate
+from doorwizard.linuxcnc.native import runtime
+from doorwizard.linuxcnc.program import simulate
 
 
 class DispatchTests(unittest.TestCase):
     def test_backend_identity_and_failure(self):
-        with patch("ui.gcode_ide.linuxcnc_preview.runtime", return_value=None):
+        with patch("doorwizard.linuxcnc.native.runtime", return_value=None):
             self.assertEqual(simulate("G0 X1\nM2").engine, "Estimate")
         with patch(
-            "ui.gcode_ide.linuxcnc_preview.runtime",
+            "doorwizard.linuxcnc.native.runtime",
             return_value=(Path("/missing-preview"), "LinuxCNC · System"),
         ):
             result = simulate("G0 X1\nM2")

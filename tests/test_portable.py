@@ -3,9 +3,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ui.gcode_ide import linuxcnc_preview as bridge, machine_config as config
-from ui.gcode_ide.program import simulate, simulate_approximate
-from ui.gcode_ide.linuxcnc_reference import ERROR, G_GROUP, M_GROUP, WORD_RULES
+from doorwizard.linuxcnc import native as bridge
+from doorwizard.linuxcnc.machine_config import tool_table, with_tools
+from doorwizard.linuxcnc.program import simulate, simulate_approximate
+from doorwizard.linuxcnc.reference import ERROR, G_GROUP, M_GROUP, WORD_RULES
 
 
 class SelectionTests(unittest.TestCase):
@@ -53,48 +54,22 @@ M2"""
         self.assertTrue(result.complete, result.issues)
         self.assertEqual([m.points[-1][0] for m in result.moves], [45])
 
-    def test_machine_sanitization(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "test.ini"
-            path.write_text(
-                "[TRAJ]\nCOORDINATES=XYZ\n[RS274NGC]\nREMAP=M100 python=bad\n[HAL]\nHALFILE=machine.hal"
-            )
-            self.assertNotIn("REMAP", config.load(path).ini())
-            path.write_text("[RS274NGC]\nRS274NGC_STARTUP_CODE=(py,pass)")
+    def test_tool_table(self):
+        rows = tool_table("; comment\nT21 P3 D6 Z12 ; hinge mill\nT1 P1\n")
+        self.assertEqual([(r["number"], r["diameter"]) for r in rows], [(21, 6), (1, 0)])
+        self.assertEqual(rows[0]["name"], "hinge mill")
+        for bad in ("", "T1 (py,pass)", "P3 D6"):
             with self.assertRaises(ValueError):
-                config.load(path)
+                tool_table(bad)
+
+    def test_simulated_machine_has_nothing_from_the_real_one(self):
+        ini = with_tools({21: 15}).ini()
+        for word in ("REMAP", "HAL", "PYTHON"):
+            self.assertNotIn(word, ini)
 
 
 @unittest.skipUnless(bridge.runtime(), "Native comparison requires LinuxCNC")
 class ComparisonTests(unittest.TestCase):
-    def test_machine_snapshot(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            path = root / "mill.ini"
-            path.write_text("""[TRAJ]
-COORDINATES = XYZ
-SPINDLES = 2
-[AXIS_X]
-MAX_LIMIT = 10
-[EMCIO]
-TOOL_TABLE = mill.tbl
-[RS274NGC]
-RS274NGC_STARTUP_CODE = G91
-SUBROUTINE_PATH = subs
-""")
-            (root / "mill.tbl").write_text("T21 P3 D6 Z12 ; test\n")
-            (root / "subs").mkdir()
-            (root / "subs" / "move.ngc").write_text("o<move> sub\nG0 X5\no<move> endsub\n")
-            machine = config.load(path)
-        with patch.object(config, "current", machine):
-            result = simulate("M6 T21\nG0 X#5410\no<move> call\nM2")
-            self.assertTrue(result.complete, result.issues)
-            self.assertEqual(result.moves[-1].points[-1][0], 11)
-            self.assertTrue(any("MAX_LIMIT" in i.message for i in result.issues))
-            self.assertIn("not found", simulate("T2 M6\nM2").issues[0].message)
-        with patch.object(config, "current", config.MachineConfig(units="inch")):
-            self.assertEqual(simulate("G0 X1\nM2").moves[0].points[-1][0], 25.4)
-
     def test_errors(self):
         for line in (
             "G1 X2 X3",
