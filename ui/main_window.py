@@ -895,7 +895,8 @@ class MainWindow(QMainWindow):
                     pattern = rf'\{{{re.escape(var_name)}(?::[^}}]+)?\}}'
                     result = re.sub(pattern, str(value), result)
 
-        return result
+        # A variable added to the type after the profile was saved has only its default
+        return re.sub(r'\{(?!\$)[^{}:]+:([^{}]+)\}', r'\1', result)
 
     # MARK: - Getters
 
@@ -982,6 +983,23 @@ class MainWindow(QMainWindow):
     def get_generated_gcode(self, name: str) -> str:
         """Get generated gcode"""
         return self.generated_gcodes.get(name, "")
+
+    def get_tool_diameters(self) -> Dict[str, float]:
+        """Simulated tool diameter of each selected profile whose type has one saved"""
+        diameters = {}
+        for kind in ("hinge", "lock", "barrel"):
+            profile = getattr(self, kind + "s_profiles").get(self.get_dollar_variable("selected_" + kind)) or {}
+            data = getattr(self, kind + "s_types").get(profile.get("type")) or {}
+            if "tool_diameter" in data:
+                diameters[kind] = data["tool_diameter"]
+            # A drawing can leave the tool to the profile
+            name = ((data.get("generator") or {}).get("design") or {}).get("names", {}).get("tool")
+            values = {**(profile.get("custom_variables") or {}), **(profile.get("l_variables") or {})}
+            try:
+                diameters[kind] = float(values[name])
+            except (KeyError, TypeError, ValueError):
+                pass
+        return diameters
 
     def get_dollar_variable(self, name: str = None):
         """Get $variable or all $variables if name is None"""

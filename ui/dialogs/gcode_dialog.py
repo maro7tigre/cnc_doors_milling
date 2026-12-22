@@ -4,11 +4,9 @@ Profile GCode Dialog
 Simplified G-code editor dialog that gets $ variables from main_window.
 """
 
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QDialogButtonBox, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QVBoxLayout, QDialogButtonBox, QFileDialog, QMessageBox
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
 
-from ..widgets.themed_widgets import ThemedLabel, PurpleButton
 from ..gcode_ide import GCodeEditor
 
 
@@ -38,45 +36,18 @@ class ProfileGCodeDialog(QDialog):
         """Setup UI components"""
         layout = QVBoxLayout(self)
         
-        # Header with title and instructions
-        title = ThemedLabel(f"G-Code Editor - {self.profile_name}")
-        title.setFont(QFont("Segoe UI", 14, QFont.Bold))
-        layout.addWidget(title)
-        
-        # Instructions for $ variables
-        instructions = ThemedLabel(
-            "Use $ variables for frame data: {$frame_height}, {$lock_position}, {$hinge1_position}, etc.\n"
-            "Click the ? button in the editor to see all available $ variables."
-        )
-        instructions.setStyleSheet("QLabel { color: #bdbdc0; font-size: 11px; }")
-        instructions.setWordWrap(True)
-        layout.addWidget(instructions)
-        
-        # Toolbar
-        toolbar = QHBoxLayout()
-        layout.addLayout(toolbar)
-        
-        toolbar.addWidget(ThemedLabel("G-Code:"))
-        toolbar.addStretch()
-        
-        upload_btn = PurpleButton("Upload File")
-        upload_btn.clicked.connect(self.upload_gcode)
-        toolbar.addWidget(upload_btn)
-        
-        save_btn = PurpleButton("Save to File")
-        save_btn.clicked.connect(self.save_gcode_to_file)
-        toolbar.addWidget(save_btn)
-        
         # G-code editor with $ variable support from main_window
         self.gcode_editor = GCodeEditor(self)
-        dollar_vars = self.main_window.get_dollar_variable()
+        self.gcode_editor.add_file_menu(self.upload_gcode, self.save_gcode_to_file)
+        dollar_vars = self.main_window.get_dollar_variable() if self.main_window else {}
         self.gcode_editor.set_dollar_variables_info(dollar_vars)
+        self.gcode_editor.set_door(self.main_window)
         
         if not self.original_gcode:
             self.gcode_editor.setPlaceholderText(
                 "Enter G-code with $ variables:\n"
-                "{$frame_height}, {$lock_position}, {$hinge1_position}, etc.\n\n"
-                "Click the ? button to see all available $ variables."
+                "{$door_height}, {$lock_x_position}, {$hinge1_x_position}, etc.\n\n"
+                "Click {$} to see all available $ variables."
             )
         layout.addWidget(self.gcode_editor, 1)
         

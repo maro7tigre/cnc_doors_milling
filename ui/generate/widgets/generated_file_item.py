@@ -9,6 +9,7 @@ Border/background reflects sync state: grey → green → red.
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QDialog
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QFont
+from ...widgets.icons import use_icon
 from ...widgets.themed_widgets import ThemedLabel
 
 
@@ -57,6 +58,7 @@ class GCodeEditDialog(QDialog):
         if self.main_window:
             dollar_vars = self.main_window.get_dollar_variable()
             self.editor.set_dollar_variables_info(dollar_vars)
+            self.editor.set_door(self.main_window)
         self.editor.setPlainText(content)
         layout.addWidget(self.editor)
 
@@ -113,7 +115,7 @@ class GeneratedFileItem(QFrame):
         header.addWidget(self._title)
         header.addStretch()
 
-        self._edit_btn = QPushButton("Edit")
+        self._edit_btn = use_icon(QPushButton(), "edit", "Edit this file", size=20)
         self._edit_btn.setFixedHeight(26)
         self._edit_btn.setCursor(Qt.PointingHandCursor)
         self._edit_btn.clicked.connect(self._open_editor)
@@ -123,13 +125,14 @@ class GeneratedFileItem(QFrame):
         self._preview = GCodeEditor(self)
         self._preview.setReadOnly(True)
         self._preview.setFont(QFont("Consolas", 10))
-        self._preview.setPlaceholderText("No G-code generated yet — click Generate Files.")
+        self._preview.setPlaceholderText("No G-code generated yet. Press the green button above.")
         layout.addWidget(self._preview, 1)
 
     # ── Content Management ────────────────────────────────────────────────
 
     def update_content(self, content):
         self.content = content or ""
+        self._preview.set_door(self.main_window)
         self._preview.setPlainText(self.content)
         self._apply_state()
 

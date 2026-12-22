@@ -66,7 +66,7 @@ class CustomEditor(QWidget):
         self.customs.clear()
         
         # Find custom variables (not L or $ variables) - parse name:default correctly
-        pattern = r'\{([^L$][^:}]*?)(?::([^}]+))?\}'
+        pattern = r'\{((?!L\d+[:}])[^$:}][^:}]*?)(?::([^}]+))?\}'
         matches = re.findall(pattern, gcode)
         
         # Create unique customs
