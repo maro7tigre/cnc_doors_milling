@@ -257,6 +257,7 @@ class Simulator(QWidget):
         self.by_line = {}
         self.door = DoorView(self)
         self.scene = None
+        self.own_diameter = True
         self.scene_moves = None
         self.canvas = Canvas(self)
         self.canvas.picked.connect(editor.reveal)
@@ -382,6 +383,11 @@ class Simulator(QWidget):
         self.canvas.diameter = value
         self.editor.schedule_analysis()
 
+    def lock_diameter(self):
+        """Leave the tool to the window around the simulator."""
+        self.own_diameter = False
+        self.show_diameter()
+
     def in_3d(self):
         return self.tabs.currentIndex() == 1
 
@@ -402,7 +408,8 @@ class Simulator(QWidget):
         """A door is cut by several tools, so 3D takes each one from its profile type."""
         saved = {} if self.editor.fragment else self.editor.tool_diameters
         own = self.in_3d() and bool(saved)
-        self.diameter.setVisible(not own)
+        self.diameter.setVisible(self.own_diameter and not own)
+        self.tool_label.setVisible(self.own_diameter)
         self.tool_label.setText("Tool Ø from profiles" if own else "Tool Ø")
         self.tool_label.setToolTip(
             "\n".join(f"{kind.capitalize()}: {d:g} mm" for kind, d in saved.items()) if own else ""
@@ -419,7 +426,9 @@ class Simulator(QWidget):
         editor, diameter = self.editor, self.diameter.value()
         if editor.fragment:
             sign = -1 if editor.dollar_variables_info.get("orientation") == "left" else 1
-            relative = "G91" in editor.toPlainText().upper()
+            text = editor.toPlainText().upper()
+            # Either way of working from the point where the door program leaves the tool.
+            relative = "G91" in text or "#<_Z>" in text
             self.scene = profile_scene(moves, editor.fragment, diameter, sign, relative)
         else:
             door = Door.read(editor.door_variables or editor.dollar_variables_info)

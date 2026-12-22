@@ -22,6 +22,7 @@ The simulator has two tabs, the toolpath and the door being cut.
 - **Door setup** — configure door dimensions, up to 10 hinges, and lock/barrel positions, each manual or auto-calculated; live visual preview as you edit
 - **Spreadsheet import** — pull dimensions and positions from an existing spreadsheet, or create one from a template and edit it in-app
 - **G-code editor** — LinuxCNC-aware syntax highlighting, template variable highlighting, and inline error detection with a built-in $-variable reference
+- **G-code generator** — draw a hinge, lock or barrel from slots, pockets and holes, and get a type whose sizes every profile can change
 - **3D door** — watch the program cut the door, move by move, next to its G-code
 - **Two-pass generation** — profile G-codes are resolved first, then embedded into the right/left door templates to produce the final output files
 - **Projects** — save/load full projects and profile sets so you can pick up where you left off
@@ -141,6 +142,26 @@ In other editors, click **Simulator** to show or hide the path. **Ctrl+Shift+P**
 - Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
 - Door Setup draws the programmed profile feeds on the side strips and face. Solid markers remain where contour data is unavailable.
 
+### Generate the G-code from a drawing
+
+Create or edit a profile and click **New with the G-code generator…** beside the types. For an existing type, use **G-code generator…** under its name.
+
+![G-code generator](preview/generator.png)
+
+1. Pick a ready made drawing in **Start from**, or add a slot, a pocket or a hole.
+1. Drag it on the drawing, or type its sizes. **Position** can centre a cut in an earlier one, so it stays centred when sizes change.
+1. Set the tool, feeds and depth per pass, and check the 3D cut. The line at the bottom says what to fix.
+1. Click **Use this G-code**, name the type and press **OK**.
+
+- With **Profiles can change the sizes**, each size is a field in the profile editor, such as `Plate length`. One type then covers a whole range of hinges. Renaming a cut renames its fields, so saved profiles go back to the sizes in the drawing.
+- The dashed **X** and **Z** (or **Y**) lines are the positions set in Door Setup.
+- **Tool Ø** must be the real diameter of the cutter. The path is computed from it, without G41/G42 and without reading the tool table.
+- Each cut ramps in along its middle, clears outwards and finishes on the wall, climb milling on both hands with a clockwise spindle. **Drill it out first** adds a row of plunges for deep lock bodies.
+- A size that cannot be cut, such as a slot narrower than the tool, stops the program with an error before that cut starts.
+- The drawing is saved with the type. Changes made by hand in the G-code are not read back into it.
+
+The code expects a door program like the examples. It starts 20 mm off the surface at the position to cut, with the spindle running and `#<_x_sign>` set, and returns there.
+
 ### Watch the door being cut
 
 Open the **3D door** tab in the simulator. **Play** and the slider work as in the toolpath, and the G-code line follows.
@@ -207,6 +228,7 @@ cnc_doors_milling/
     ├── profile/            # Profile Selection tab
     ├── door/                # Door Setup tab (dimensions, hinges, lock, barrel, live preview)
     ├── generate/            # Generate Files tab
+    ├── generator/           # Drawing to G-code
     ├── gcode_ide/           # LinuxCNC-aware G-code editor
     ├── dialogs/             # Profile/type editors, $variable reference, spreadsheet picker, etc.
     └── widgets/             # Shared/themed UI components

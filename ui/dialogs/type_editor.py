@@ -10,12 +10,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 import os
 
-from ..widgets.themed_widgets import ThemedLabel, ThemedLineEdit, ThemedSplitter
+from ..widgets.themed_widgets import PurpleButton, ThemedLabel, ThemedLineEdit, ThemedSplitter
 from ..widgets.simple_widgets import ClickableImageLabel, PlaceholderPixmap
 from ..gcode_ide import GCodeEditor
 from ..gcode_ide.program import DEFAULT_DIAMETER
 from ..gcode_ide.snapshots import snapshot, thumbnail, uploaded, show_warning
 from .dimensions import DimensionDialog, annotated_image
+from ..generator.design import Design
+from ..generator.gcode import fingerprint
 
 
 class TypeEditor(QDialog):
@@ -31,6 +33,7 @@ class TypeEditor(QDialog):
         self.image_path = type_data.get("image") if type_data else None
         self.preview_path = type_data.get("preview") if type_data else None
         self.dimensions = self.type_data.get("dimensions")
+        self.generator = self.type_data.get("generator")
         self.is_editing = bool(type_data)
         self.original_name = type_data.get("name") if type_data else None
         
@@ -107,6 +110,11 @@ class TypeEditor(QDialog):
         left_layout.addWidget(ThemedLabel("Type Name:"))
         self.name_edit = ThemedLineEdit()
         left_layout.addWidget(self.name_edit)
+        self.generator_button = PurpleButton("G-code generator…")
+        self.generator_button.setToolTip("Draw slots, pockets and holes and get the G-code")
+        self.generator_button.setAutoDefault(False)
+        self.generator_button.clicked.connect(self.open_generator)
+        left_layout.addWidget(self.generator_button)
         
         left_layout.addSpacing(20)
         
@@ -236,6 +244,39 @@ class TypeEditor(QDialog):
         else:
             thumbnail(self.preview_label,preview)
 
+    def open_generator(self):
+        """Edit the drawing behind this type, or start one. Returns True when its G-code was taken."""
+        from ..generator.dialog import GeneratorDialog
+
+        design = None
+        if self.generator:
+            try:
+                design = Design.from_dict(self.generator["design"])
+            except (KeyError, TypeError, ValueError):
+                QMessageBox.warning(self, "Drawing not readable",
+                                    "The saved drawing of this type cannot be read. The generator starts empty.")
+        source = self.gcode_edit.toPlainText()
+        dialog = GeneratorDialog(self.profile_type, design, self.main_window, self)
+        try:
+            if dialog.exec() != QDialog.Accepted:
+                return False
+            manual = source.strip() and (self.generator or {}).get("source") != fingerprint(source)
+            if manual and dialog.source != source and QMessageBox.question(
+                self, "Replace the G-code?",
+                "The G-code of this type was written by hand. Replace it with the generated one?",
+            ) != QMessageBox.Yes:
+                return False
+            self.generator = {"design": dialog.design.to_dict(), "source": fingerprint(dialog.source)}
+            self.gcode_edit.simulator.diameter.setValue(dialog.design.tool)
+            # Through the cursor, so Ctrl+Z in the editor brings the old code back.
+            cursor = self.gcode_edit.textCursor()
+            cursor.select(cursor.SelectionType.Document)
+            cursor.insertText(dialog.source)
+            self.gcode_edit.reveal(1)
+            return True
+        finally:
+            dialog.deleteLater()
+
     def set_dimensions(self):
         sim = self.gcode_edit.simulator
         base = snapshot(self.gcode_edit.program,sim.diameter.value(),sim.canvas)
@@ -347,6 +388,8 @@ class TypeEditor(QDialog):
             "tool_diameter": self.gcode_edit.simulator.diameter.value(),
             "variables": self.gcode_edit.getVariables()
         }
+        if self.generator:
+            type_data["generator"] = self.generator
         
         # Remove old type if name changed
         if self.is_editing and self.original_name and self.original_name != name:
