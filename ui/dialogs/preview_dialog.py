@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QTextEdit
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
+from ..widgets.screen_size import resize_to_screen
 from ..widgets.themed_widgets import ThemedSplitter, ThemedLabel, PurpleButton
 
 
@@ -18,7 +19,7 @@ class PreviewDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"Preview: {filename}")
         self.setModal(True)
-        self.resize(900, 600)
+        resize_to_screen(self, 900, 600)
         
         # Apply styling
         self.setStyleSheet("""

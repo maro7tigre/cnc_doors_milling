@@ -180,6 +180,7 @@ class SetupTab(QWidget):
         preview_group.setLayout(preview_layout)
 
         self.param_preview = ScaledPreviewLabel()
+        self.param_preview.setMinimumSize(160, 90)
         self.param_preview.setText("No preview")
         preview_layout.addWidget(self.param_preview, 1)
 

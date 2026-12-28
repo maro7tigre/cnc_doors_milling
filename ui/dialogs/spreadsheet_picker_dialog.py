@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal, QRect, QTimer
 from PySide6.QtGui import QFont, QColor
+from ..widgets.screen_size import resize_to_screen
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +314,7 @@ class SpreadsheetPickerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Spreadsheet")
         self.setModal(True)
-        self.resize(1050, 620)
+        resize_to_screen(self, 1050, 620)
 
         self._file_path       = file_path
         self._known_variables = known_variables
