@@ -5,14 +5,15 @@ Door milling configuration: hinges (up to 10), lock, and barrel.
 No PM group. Clean architecture with predictable update flow.
 """
 
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QFormLayout,
+from PySide6.QtWidgets import (QTabWidget, QWidget, QHBoxLayout, QVBoxLayout, QFormLayout,
                                QButtonGroup, QSizePolicy, QScrollArea,
                                QFileDialog, QMessageBox)
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QDoubleValidator, QPixmap, QFont
 import os
 
-from ..widgets.icons import use_icon
+from ..gcode_ide import GCodeEditor
+from ..widgets.icons import add_icon
 from ..widgets.themed_widgets import (ThemedSplitter, ThemedLabel, ThemedRadioButton,
                                     ThemedGroupBox, PurpleButton, GreenButton,
                                     ThemedCheckBox, ThemedSpinBox, ThemedLineEdit)
@@ -182,6 +183,7 @@ class SetupTab(QWidget):
         preview_group.setLayout(preview_layout)
 
         self.param_preview = ScaledPreviewLabel()
+        self.param_preview.setMinimumSize(160, 90)
         self.param_preview.setText("No preview")
         preview_layout.addWidget(self.param_preview, 1)
 
@@ -227,7 +229,20 @@ class SetupTab(QWidget):
 
         # Preview area
         self.preview = FramePreview()
-        layout.addWidget(self.preview, 1)
+        self.preview_tabs = QTabWidget()
+        self.preview_tabs.setDocumentMode(True)
+        self.preview_tabs.tabBar().setDrawBase(False)
+        self.preview_tabs.addTab(self.preview, "Preview")
+        # Runs the door program for both tabs, and stays hidden
+        self.program = GCodeEditor(self)
+        self.program.setReadOnly(True)
+        self.program.hide()
+        self.program.program_changed.connect(lambda program: self.preview.set_program(program.moves))
+        self.program.attach_simulation_tab(self.preview_tabs)
+        self.preview_tabs.setTabText(1, "3D")
+        self.preview_tabs.setTabToolTip(1, "Watch the program cut the door")
+        self.program.simulator.show_only_3d()
+        layout.addWidget(self.preview_tabs, 1)
 
         # Spreadsheet import section
         layout.addWidget(self._create_spreadsheet_section())
@@ -309,8 +324,8 @@ class SetupTab(QWidget):
         nav_layout = QHBoxLayout()
         nav_layout.addStretch()
 
-        self.back_button = use_icon(PurpleButton(), "back", "Back to the profiles", "#BB86FC", 26)
-        self.next_button = use_icon(GreenButton(), "next", "Next, generate the files", "#23c87b", 26)
+        self.back_button = PurpleButton("← Back")
+        self.next_button = GreenButton("Next →")
 
         nav_layout.addWidget(self.back_button)
         nav_layout.addWidget(self.next_button)
@@ -807,6 +822,11 @@ class SetupTab(QWidget):
 
         config = self.get_current_config()
         self.preview.update_config(config)
+        source = self.main_window.get_processed_gcode(f"{config['orientation']}_gcode") or ""
+        if source != self.program.toPlainText():
+            self.preview.set_program([])
+            self.program.set_door(self.main_window)
+            self.program.setPlainText(source)
 
     def get_current_config(self):
         """Get current configuration from main_window for the preview"""
@@ -902,11 +922,11 @@ class SetupTab(QWidget):
         self._ss_file_label.setMinimumWidth(0)
         file_row.addWidget(self._ss_file_label, 1)
 
-        browse_btn = use_icon(PurpleButton(), "open_sheet", "Open a spreadsheet", "#BB86FC")
+        browse_btn = add_icon(PurpleButton("Browse"), "open_sheet", "#BB86FC")
         browse_btn.clicked.connect(self._on_browse_spreadsheet)
         file_row.addWidget(browse_btn)
 
-        create_btn = use_icon(PurpleButton(), "new_sheet", "Create a spreadsheet", "#BB86FC")
+        create_btn = add_icon(PurpleButton("Create"), "new_sheet", "#BB86FC")
         create_btn.clicked.connect(self._on_create_spreadsheet)
         file_row.addWidget(create_btn)
         layout.addLayout(file_row)
@@ -938,7 +958,7 @@ class SetupTab(QWidget):
         layout.addLayout(info_row)
 
         # Row 3: Pick button
-        self._ss_pick_btn = use_icon(GreenButton(), "pick_row", "Pick a door from the spreadsheet", "#23c87b", 26)
+        self._ss_pick_btn = add_icon(GreenButton("Pick Row"), "pick_row", "#23c87b")
         self._ss_pick_btn.setEnabled(bool(self._spreadsheet_file))
         self._ss_pick_btn.clicked.connect(self._on_pick_spreadsheet)
         layout.addWidget(self._ss_pick_btn)

@@ -18,8 +18,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal, QRect, QTimer
 from PySide6.QtGui import QFont, QColor
+from ..widgets.screen_size import resize_to_screen
 
-from ..widgets.icons import use_icon
 
 
 # ---------------------------------------------------------------------------
@@ -315,7 +315,7 @@ class SpreadsheetPickerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Spreadsheet")
         self.setModal(True)
-        self.resize(1050, 620)
+        resize_to_screen(self, 1050, 620)
 
         self._file_path       = file_path
         self._known_variables = known_variables
@@ -404,8 +404,7 @@ class SpreadsheetPickerDialog(QDialog):
         title_row.addWidget(hint)
         title_row.addStretch()
 
-        self._edit_btn = use_icon(
-            self._mk_btn("", "#BB86FC", checkable=True), "edit", "Edit the table", "#BB86FC", checked="#1d1f28")
+        self._edit_btn = self._mk_btn("Edit Table", "#BB86FC", checkable=True)
         self._edit_btn.toggled.connect(self._on_edit_toggled)
         title_row.addWidget(self._edit_btn)
         root.addLayout(title_row)
@@ -674,7 +673,7 @@ class SpreadsheetPickerDialog(QDialog):
         self._edit_toolbar.setVisible(True)
         self._confirm_btn.setVisible(False)
         self._save_btn.setVisible(True)
-        use_icon(self._edit_btn, "back", "Back to picking a row", "#BB86FC", checked="#1d1f28")
+        self._edit_btn.setText("← Pick Mode")
         self._edit_btn.setChecked(True)
 
     def _leave_edit_mode(self):
@@ -697,7 +696,7 @@ class SpreadsheetPickerDialog(QDialog):
         self._edit_toolbar.setVisible(False)
         self._confirm_btn.setVisible(True)
         self._save_btn.setVisible(False)
-        use_icon(self._edit_btn, "edit", "Edit the table", "#BB86FC", checked="#1d1f28")
+        self._edit_btn.setText("Edit Table")
         self._edit_btn.setChecked(False)
 
     # ------------------------------------------------------------------ table population

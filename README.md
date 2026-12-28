@@ -22,7 +22,6 @@ The simulator has two tabs, the toolpath and the door being cut.
 - **Door setup** — configure door dimensions, up to 10 hinges, and lock/barrel positions, each manual or auto-calculated; live visual preview as you edit
 - **Spreadsheet import** — pull dimensions and positions from an existing spreadsheet, or create one from a template and edit it in-app
 - **G-code editor** — LinuxCNC-aware syntax highlighting, template variable highlighting, and inline error detection with a built-in $-variable reference
-- **G-code generator** — draw a hinge, lock or barrel from slots, pockets and holes, and get a type whose sizes every profile can change
 - **3D door** — watch the program cut the door, move by move, next to its G-code
 - **Two-pass generation** — profile G-codes are resolved first, then embedded into the right/left door templates to produce the final output files
 - **Projects** — save/load full projects and profile sets so you can pick up where you left off
@@ -68,7 +67,7 @@ The simulator has two tabs, the toolpath and the door being cut.
 
 ## Usage
 
-The buttons are pictures of what they do. Hold the mouse over one to read its name.
+It fits a 1024x768 screen with a desktop bar. Hold the mouse over a button without words to read its name.
 
 ### Workflow
 
@@ -142,40 +141,17 @@ In other editors, the button at the left end of the toolbar shows or hides the s
 - Set the tool diameter, beside the cutter picture, in millimeters (default 15). The shading illustrates the cutter width. The simulator uses this diameter for LinuxCNC parameter `#5410` with simulated tools. Imported tools supply their own interpreter values. The drawing width still follows the diameter control. Saving a type remembers its diameter for its previews. The setting does not edit the G-code or the machine tool table.
 - Press play or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
 - Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
-- Door Setup draws the programmed profile feeds on the side strips and face. Solid markers remain where contour data is unavailable.
+- The preview in Door Setup draws the cuts of each hinge, the lock and the barrel where they are set. Over the door it draws the whole program from above, with orange dashes for travel and white lines for cuts, so a cut that lands elsewhere stands out. Solid markers mean a profile is missing or has an error.
 
-### Generate the G-code from a drawing
-
-Create or edit a profile and click the pencil button beside the types. For an existing type, use the same button under its name.
-
-![G-code generator](preview/generator.png)
-
-1. Add a slot, a pocket or a hole with the first three buttons, or pick a ready made drawing with the fourth.
-1. Drag it on the drawing, or type its sizes. The position list can centre a cut in an earlier one, so it stays centred when sizes change.
-1. Set the tool, feeds and depth per pass, and check the 3D cut. The line at the bottom says what to fix.
-1. Click **Use this G-code**, name the type and press **OK**.
-
-- Type `111` for a fixed size, or `L1:111` for a size that every profile can change, with 111 as its default. The lock or sliders inside each box switch between the two, and the two buttons under the cut do it for the whole drawing. The tool, the feeds and the depth per pass work the same way.
-- Use the same variable in several boxes to keep them equal, such as `L2` for the width of both the plate and the body. Changing one changes them all. Type just `L2` to take the value it already has.
-- The profile editor shows what each variable is for. Profiles saved before a variable was added use its default.
-
-![Profile editor](preview/profile.png)
-
-- The dashed **X** and **Z** (or **Y**) lines are the positions set in Door Setup.
-- The tool diameter must be the real diameter of the cutter. The path is computed from it, without G41/G42 and without reading the tool table.
-- Each cut ramps in along its middle, clears outwards and finishes on the wall, climb milling on both hands with a clockwise spindle. The drill button adds a row of plunges for deep lock bodies.
-- A size that cannot be cut, such as a slot narrower than the tool, stops the program with an error before that cut starts.
-- The drawing is saved with the type. Changes made by hand in the G-code are not read back into it.
-
-The code expects a door program like the examples. It starts 20 mm off the surface at the position to cut, with the spindle running and `#<_x_sign>` set, and returns there.
+![Door Setup](preview/door_setup.png)
 
 ### Watch the door being cut
 
-Open the **3D door** tab in the simulator. The play button and the slider work as in the toolpath, and the G-code line follows.
+Open the **3D** tab beside the preview in Door Setup, or the **3D door** tab of the simulator in any G-code window. The play button and the slider work as in the toolpath, and the G-code line follows.
 
 - Choose a hinge, the lock or the barrel from the list to look at it up close. The frame button resets the view and the path button draws the toolpath over the wood.
 - Left-drag to turn, right-drag to pan, scroll to zoom.
-- Each cut uses the tool diameter saved with its profile type, or the one the profile sets. In the type editor the tab is called **3D cut** and shows the profile on an offcut.
+- Each cut uses the tool diameter saved with its profile type. In the type editor the tab is called **3D cut** and shows the profile on an offcut.
 - Yellow notes report cuts that do not land where Door Setup draws them. In the example door templates the lock starts above the door face and the barrel is measured from the hinge edge. The 3D view cannot see tool offsets, so check these on the machine.
 - Travel between cuts is only shown in the toolpath tab.
 
@@ -235,7 +211,6 @@ cnc_doors_milling/
     ├── profile/            # Profile Selection tab
     ├── door/                # Door Setup tab (dimensions, hinges, lock, barrel, live preview)
     ├── generate/            # Generate Files tab
-    ├── generator/           # Drawing to G-code
     ├── gcode_ide/           # LinuxCNC-aware G-code editor
     ├── dialogs/             # Profile/type editors, $variable reference, spreadsheet picker, etc.
     └── widgets/             # Shared/themed UI components, icons

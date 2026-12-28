@@ -7,6 +7,7 @@ Now with relative path support for images within the profiles directory.
 
 from PySide6.QtWidgets import QDialog, QWidget, QHBoxLayout, QVBoxLayout, QDialogButtonBox, QMessageBox, QFileDialog, QToolButton
 from PySide6.QtCore import Qt, QTimer
+from ..widgets.screen_size import resize_to_screen
 from ..widgets.icons import use_icon
 from ..gcode_ide.snapshots import snapshot, thumbnail, uploaded, show_warning, profile_program
 from ..gcode_ide.program import DEFAULT_DIAMETER
@@ -58,7 +59,7 @@ class ProfileEditor(QDialog):
         """Setup dialog UI"""
         self.setWindowTitle(f"{'Edit' if self.is_editing else 'New'} {self.profile_type.capitalize()} Profile")
         self.setModal(True)
-        self.resize(1100, 700)
+        resize_to_screen(self, 1100, 700)
         
         # Enable maximize/minimize buttons
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | 
@@ -127,13 +128,13 @@ class ProfileEditor(QDialog):
         
         # Variables editor
         self.variable_editor = VariableEditor()
-        self.variable_editor.setMinimumWidth(230)
+        self.variable_editor.setMinimumWidth(180)
         self.variable_editor.setVisible(False)
         variables_splitter.addWidget(self.variable_editor)
         
         # Custom editor
         self.custom_editor = CustomEditor()
-        self.custom_editor.setMinimumWidth(230)
+        self.custom_editor.setMinimumWidth(180)
         self.custom_editor.setVisible(False)
         variables_splitter.addWidget(self.custom_editor)
         

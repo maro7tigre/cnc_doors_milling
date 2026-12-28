@@ -6,8 +6,7 @@ Horizontal scrollable type selector with selection state preservation.
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QDialog, QMessageBox
 from PySide6.QtCore import Signal, Qt
-from ...widgets.icons import use_icon
-from ...widgets.themed_widgets import PurpleButton, ThemedLabel, ThemedScrollArea
+from ...widgets.themed_widgets import ThemedLabel, ThemedScrollArea
 from .type_item import TypeItem
 from ...gcode_ide.snapshots import update_card
 from ...dialogs.type_editor import TypeEditor
@@ -43,14 +42,7 @@ class TypeSelector(QWidget):
         # Title
         title = ThemedLabel(f"{self.profile_type.capitalize()} Types")
         title.setStyleSheet("QLabel { font-weight: bold; padding: 5px; }")
-        header = QHBoxLayout()
-        header.addWidget(title)
-        header.addStretch()
-        draw = use_icon(PurpleButton(), "draw", "Draw a new type with the G-code generator", "#BB86FC", 30)
-        draw.setAutoDefault(False)
-        draw.clicked.connect(lambda: self.add_new_type(draw=True))
-        header.addWidget(draw)
-        layout.addLayout(header)
+        layout.addWidget(title)
         
         # Scroll area
         scroll = ThemedScrollArea()
@@ -145,18 +137,13 @@ class TypeSelector(QWidget):
             self.type_items[name].set_selected(True)
             self.type_selected.emit(self.types[name])
     
-    def add_new_type(self, *_, draw=False):
-        """Create new type, starting in the generator when `draw` is set"""
+    def add_new_type(self):
+        """Create new type"""
         dialog = TypeEditor(self.profile_type, parent=self)
-        if draw and not dialog.open_generator():
-            dialog.deleteLater()
-            return
         if dialog.exec_() == QDialog.Accepted:
             # Refresh from main_window after dialog closes
             self.refresh_from_main_window()
             self.types_modified.emit()
-            if draw:
-                self.on_type_clicked(dialog.name_edit.text().strip())
     
     def edit_type(self, name):
         """Edit existing type"""

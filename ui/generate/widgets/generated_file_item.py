@@ -9,7 +9,8 @@ Border/background reflects sync state: grey → green → red.
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QDialog
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QFont
-from ...widgets.icons import use_icon
+from ...widgets.screen_size import resize_to_screen
+from ...widgets.icons import add_icon
 from ...widgets.themed_widgets import ThemedLabel
 
 
@@ -28,7 +29,7 @@ class GCodeEditDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"Edit {title}")
         self.setModal(True)
-        self.resize(800, 600)
+        resize_to_screen(self, 800, 600)
         self.main_window = main_window
 
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint |
@@ -115,7 +116,7 @@ class GeneratedFileItem(QFrame):
         header.addWidget(self._title)
         header.addStretch()
 
-        self._edit_btn = use_icon(QPushButton(), "edit", "Edit this file", size=20)
+        self._edit_btn = add_icon(QPushButton("Edit"), "edit", size=16)
         self._edit_btn.setFixedHeight(26)
         self._edit_btn.setCursor(Qt.PointingHandCursor)
         self._edit_btn.clicked.connect(self._open_editor)
@@ -125,7 +126,7 @@ class GeneratedFileItem(QFrame):
         self._preview = GCodeEditor(self)
         self._preview.setReadOnly(True)
         self._preview.setFont(QFont("Consolas", 10))
-        self._preview.setPlaceholderText("No G-code generated yet. Press the green button above.")
+        self._preview.setPlaceholderText("No G-code generated yet. Click Generate Files.")
         layout.addWidget(self._preview, 1)
 
     # ── Content Management ────────────────────────────────────────────────

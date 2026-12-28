@@ -33,7 +33,8 @@ class FramePreview(QWidget):
         self.orientation = "right"    # "right" or "left"
 
         self.profile_cache = {}
-        self.setMinimumSize(200, 400)
+        self.program_paths = None
+        self.setMinimumSize(200, 200)
         self.setStyleSheet("background-color: #1d1f28;")
 
     def update_config(self, config):
@@ -58,14 +59,43 @@ class FramePreview(QWidget):
             key = (profiles.get(name, ''), sign, diameter)
             if name not in self.profile_cache or self.profile_cache[name][0] != key:
                 self.profile_cache[name] = (key, self._profile_path(name, *key))
-        self.setToolTip("Lines show programmed feeds at the profile anchor, without tool offsets. "
-                        "Solid symbols indicate a missing or unsupported profile.")
+        self.setToolTip("Blue, green and yellow lines are the hinge, lock and barrel cuts.\n"
+                        "On the door, orange dashes are the travel moves of the whole program and white lines its cuts.\n"
+                        "Solid symbols mean the profile is missing or has an error. Tool offsets are not included.")
         self.update()
 
     def refresh_machine(self):
         for name, (key, _) in self.profile_cache.items():
             self.profile_cache[name] = (key, self._profile_path(name, *key))
         self.update()
+
+    def set_program(self, moves):
+        """Draw the whole door program over the face, as seen from above, or nothing when empty."""
+        travel, cuts = QPainterPath(), QPainterPath()
+        sign = 1 if self.orientation == 'right' else -1
+        for move in moves:
+            path = cuts if move.mode else travel
+            # Across from the hinge edge, down from the top of the door
+            path.moveTo(-sign * move.points[0][1], sign * move.points[0][0])
+            for x, y, _ in move.points[1:]:
+                path.lineTo(-sign * y, sign * x)
+        self.program_paths = (travel, cuts) if moves else None
+        self.update()
+
+    def _draw_program(self, painter, face, scale):
+        if not self.program_paths:
+            return
+        painter.save()
+        painter.setClipRect(self.rect())
+        painter.translate(face.right() if self.orientation == 'right' else face.left(), face.top())
+        painter.scale(scale, scale)
+        painter.setBrush(Qt.NoBrush)
+        for path, pen in zip(self.program_paths, (QPen(QColor(255, 165, 80, 170), 1, Qt.DashLine),
+                                                  QPen(QColor(255, 255, 255, 110), 1))):
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.drawPath(path)
+        painter.restore()
 
     @staticmethod
     def _profile_path(name, source, sign, diameter):
@@ -260,6 +290,7 @@ class FramePreview(QWidget):
         painter.setBrush(QBrush(QColor(139, 90, 43)))
         painter.setPen(QPen(QColor(80, 50, 20), 2))
         painter.drawRect(int(x), int(y), int(w), int(h))
+        self._draw_program(painter, QRectF(x, y, w, h), scale)
 
         # Barrel — shown on the front face as a circle
         if self.barrel_active and 0 < self.barrel_x_position < self.door_height:

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
 )
+from ..widgets.screen_size import resize_to_screen
 from ..widgets.icons import use_icon
 from ..gcode_ide.cut_views import defaults, cut_sheet
 from ..gcode_ide.snapshots import SIZE, encode_image, decode_image
@@ -143,7 +144,7 @@ class DimensionDialog(QDialog):
     def __init__(self, snapshot, existing=None, parent=None, *, program, diameter, kind):
         super().__init__(parent)
         self.setWindowTitle("Set dimension preview")
-        self.resize(980, 760)
+        resize_to_screen(self, 980, 760)
         self.setStyleSheet("""
             QDialog {background:#202635;}
             QTabBar::tab {color:#bac7dd;background:#293246;padding:8px 16px;border-bottom:2px solid #394258;}

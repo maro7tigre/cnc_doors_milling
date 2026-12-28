@@ -6,7 +6,6 @@ Resizable widget for configuring lock and hinge execution order.
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QListWidgetItem
 from PySide6.QtCore import Qt, Signal
-from ...widgets.icons import use_icon
 from ...widgets.themed_widgets import ThemedLabel, PurpleButton
 from .draggable_list import DraggableListWidget
 
@@ -45,7 +44,7 @@ class OrderWidget(QWidget):
         button_layout = QHBoxLayout()
         layout.addLayout(button_layout)
         
-        self.move_up_btn = PurpleButton()
+        self.move_up_btn = PurpleButton("↑ Up")
         self.move_up_btn.clicked.connect(self.move_up)
         self.move_up_btn.setStyleSheet("""
             QPushButton {
@@ -66,10 +65,9 @@ class OrderWidget(QWidget):
                 color: #1d1f28;
             }
         """)
-        use_icon(self.move_up_btn, "up", "Mill it earlier", "#BB86FC")
         button_layout.addWidget(self.move_up_btn)
         
-        self.move_down_btn = PurpleButton()
+        self.move_down_btn = PurpleButton("↓ Down")
         self.move_down_btn.clicked.connect(self.move_down)
         self.move_down_btn.setStyleSheet("""
             QPushButton {
@@ -90,7 +88,6 @@ class OrderWidget(QWidget):
                 color: #1d1f28;
             }
         """)
-        use_icon(self.move_down_btn, "down", "Mill it later", "#BB86FC")
         button_layout.addWidget(self.move_down_btn)
         
         button_layout.addStretch()

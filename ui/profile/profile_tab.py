@@ -7,7 +7,7 @@ Profile selection tab with proper event subscriptions and no recursion loops.
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout
 from PySide6.QtCore import Signal, Qt
 
-from ..widgets.icons import use_icon
+from ..widgets.icons import add_icon
 from ..widgets.themed_widgets import ThemedSplitter, ThemedLabel, BlueButton, PurpleButton, GreenButton
 from .widgets.profile_grid import ProfileGrid
 from ..dialogs.profile_editor import ProfileEditor
@@ -66,18 +66,18 @@ class ProfileTab(QWidget):
         """Create top toolbar with buttons"""
         toolbar_layout = QHBoxLayout()
 
-        self.save_project_button = use_icon(BlueButton(), "save_project", "Save the whole project", "#00c4fe", 28)
+        self.save_project_button = add_icon(BlueButton("Save Project"), "save_project", "#00c4fe")
         toolbar_layout.addWidget(self.save_project_button)
 
-        self.load_project_button = use_icon(BlueButton(), "load_project", "Open a project", "#00c4fe", 28)
+        self.load_project_button = add_icon(BlueButton("Load Project"), "load_project", "#00c4fe")
         toolbar_layout.addWidget(self.load_project_button)
 
         toolbar_layout.addStretch()
 
-        self.save_set_button = use_icon(PurpleButton(), "save_set", "Save the profiles as a set", "#BB86FC", 28)
+        self.save_set_button = add_icon(PurpleButton("Save Set"), "save_set", "#BB86FC")
         toolbar_layout.addWidget(self.save_set_button)
 
-        self.load_set_button = use_icon(PurpleButton(), "load_set", "Open a set of profiles", "#BB86FC", 28)
+        self.load_set_button = add_icon(PurpleButton("Load Set"), "load_set", "#BB86FC")
         toolbar_layout.addWidget(self.load_set_button)
 
         return toolbar_layout
@@ -128,7 +128,7 @@ class ProfileTab(QWidget):
 
         bottom_layout.addStretch()
 
-        self.next_button = use_icon(GreenButton(), "next", "Next, door setup", "#23c87b", 26)
+        self.next_button = GreenButton("Next →")
         self.next_button.setEnabled(False)
         bottom_layout.addWidget(self.next_button)
 

@@ -5,6 +5,7 @@ Simplified dialog for previewing G-code files.
 """
 
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout
+from ..widgets.screen_size import resize_to_screen
 from ..gcode_ide import GCodeEditor
 from PySide6.QtGui import QFont
 
@@ -18,7 +19,7 @@ class PreviewDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"Preview: {filename}")
         self.setModal(True)
-        self.resize(900, 600)
+        resize_to_screen(self, 900, 600)
         
         # Apply styling
         self.setStyleSheet("""

@@ -1,6 +1,7 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QDialog, QScrollArea, QLabel, QDialogButtonBox)
 from PySide6.QtGui import QFont
 from PySide6.QtCore import Qt, Signal
+from ..widgets.screen_size import resize_to_screen
 
 
 class DollarVariablesDialog(QDialog):
@@ -12,7 +13,7 @@ class DollarVariablesDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Available $ Variables")
         self.setModal(True)
-        self.resize(600, 500)
+        resize_to_screen(self, 600, 500)
         
         # Apply styling
         self.setStyleSheet("""
