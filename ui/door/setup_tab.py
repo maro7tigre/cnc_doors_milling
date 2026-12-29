@@ -17,7 +17,7 @@ from ..widgets.icons import add_icon
 from ..widgets.themed_widgets import (ThemedSplitter, ThemedLabel, ThemedRadioButton,
                                     ThemedGroupBox, PurpleButton, GreenButton,
                                     ThemedCheckBox, ThemedSpinBox, ThemedLineEdit)
-from ..widgets.simple_widgets import ClickableLabel, ErrorLineEdit, ScaledPreviewLabel
+from ..widgets.simple_widgets import ClickableLabel, ElidedLabel, ErrorLineEdit, ScaledPreviewLabel
 from .widgets.frame_preview import FramePreview
 from .widgets.order_widget import OrderWidget
 from ..dialogs.spreadsheet_picker_dialog import SpreadsheetPickerDialog
@@ -75,7 +75,7 @@ class SetupTab(QWidget):
 
         # Content area with splitter
         content_splitter = ThemedSplitter(Qt.Horizontal)
-        main_layout.addWidget(content_splitter)
+        main_layout.addWidget(content_splitter, 1)
 
         left_widget = self.create_left_panel()
         content_splitter.addWidget(left_widget)
@@ -197,11 +197,8 @@ class SetupTab(QWidget):
         layout = QVBoxLayout(widget)
 
         # Orientation switch with G-code edit links
-        orientation_group = ThemedGroupBox("Door Orientation")
-        orientation_layout = QVBoxLayout()
-        orientation_group.setLayout(orientation_layout)
-
         radio_layout = QHBoxLayout()
+        radio_layout.setContentsMargins(10, 0, 10, 4)
 
         self.orientation_group = SimpleDollarRadioGroup("orientation", self)
 
@@ -223,9 +220,7 @@ class SetupTab(QWidget):
         self.left_gcode_link.clicked.connect(self.edit_left_gcode)
         radio_layout.addWidget(self.left_gcode_link)
 
-        orientation_layout.addLayout(radio_layout)
-
-        layout.addWidget(orientation_group)
+        layout.addLayout(radio_layout)
 
         # Preview area
         self.preview = FramePreview()
@@ -243,9 +238,6 @@ class SetupTab(QWidget):
         self.preview_tabs.setTabToolTip(1, "Watch the program cut the door")
         self.program.simulator.show_only_3d()
         layout.addWidget(self.preview_tabs, 1)
-
-        # Spreadsheet import section
-        layout.addWidget(self._create_spreadsheet_section())
 
         return widget
 
@@ -320,9 +312,9 @@ class SetupTab(QWidget):
         return widget
 
     def create_navigation(self):
-        """Create bottom navigation buttons"""
+        """Create the bottom row: spreadsheet import on the left, navigation on the right"""
         nav_layout = QHBoxLayout()
-        nav_layout.addStretch()
+        nav_layout.addLayout(self._create_spreadsheet_section(), 1)
 
         self.back_button = PurpleButton("← Back")
         self.next_button = GreenButton("Next →")
@@ -908,39 +900,40 @@ class SetupTab(QWidget):
     _SPREADSHEET_FILTER = "Spreadsheet Files (*.xlsx *.ods *.csv *.xls *.xlsm);;All Files (*)"
 
     def _create_spreadsheet_section(self):
-        group = ThemedGroupBox("Import from Spreadsheet")
-        layout = QVBoxLayout()
-        group.setLayout(layout)
-
-        # Row 1: file label + Browse + Create on the same line
-        file_row = QHBoxLayout()
-        file_row.setSpacing(6)
-
-        self._ss_file_label = ThemedLabel("None")
-        self._ss_file_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self._ss_file_label.setStyleSheet("color: #6f779a; font-style: italic; font-family: Consolas; font-size: 10px;")
-        self._ss_file_label.setMinimumWidth(0)
-        file_row.addWidget(self._ss_file_label, 1)
+        row = QHBoxLayout()
+        row.setSpacing(6)
 
         browse_btn = add_icon(PurpleButton("Browse"), "open_sheet", "#BB86FC")
+        browse_btn.setToolTip("Open a spreadsheet of doors")
         browse_btn.clicked.connect(self._on_browse_spreadsheet)
-        file_row.addWidget(browse_btn)
+        row.addWidget(browse_btn)
 
         create_btn = add_icon(PurpleButton("Create"), "new_sheet", "#BB86FC")
+        create_btn.setToolTip("Create a spreadsheet of doors")
         create_btn.clicked.connect(self._on_create_spreadsheet)
-        file_row.addWidget(create_btn)
-        layout.addLayout(file_row)
+        row.addWidget(create_btn)
 
-        # Row 2: picked-row info chips (hidden until a row is picked)
+        self._ss_pick_btn = add_icon(GreenButton("Pick Row"), "pick_row", "#23c87b")
+        self._ss_pick_btn.setToolTip("Fill in the door from a row of the spreadsheet")
+        self._ss_pick_btn.setEnabled(bool(self._spreadsheet_file))
+        self._ss_pick_btn.clicked.connect(self._on_pick_spreadsheet)
+        row.addWidget(self._ss_pick_btn)
+
+        self._ss_file_label = ElidedLabel()
+        details = QVBoxLayout()
+        details.setSpacing(2)
+        details.addStretch()
+        details.addWidget(self._ss_file_label)
+        row.addLayout(details, 1)
+
+        # Values of the picked row under the file name, hidden until there is one
         info_row = QHBoxLayout()
-        info_row.setSpacing(6)
-        info_row.setContentsMargins(0, 0, 0, 0)
-
+        info_row.setSpacing(4)
         def _chip(color: str) -> ThemedLabel:
             lbl = ThemedLabel()
-            lbl.setFont(QFont("Consolas", 10))
+            lbl.setFont(QFont("Consolas", 9))
             lbl.setStyleSheet(
-                f"color: {color}; background: #1d1f28; border-radius: 3px; padding: 2px 6px;"
+                f"color: {color}; background: #1d1f28; border-radius: 3px; padding: 1px 5px;"
             )
             lbl.setVisible(False)
             return lbl
@@ -955,38 +948,26 @@ class SetupTab(QWidget):
                     self._ss_side_lbl, self._ss_width_lbl, self._ss_depth_lbl]:
             info_row.addWidget(lbl)
         info_row.addStretch()
-        layout.addLayout(info_row)
-
-        # Row 3: Pick button
-        self._ss_pick_btn = add_icon(GreenButton("Pick Row"), "pick_row", "#23c87b")
-        self._ss_pick_btn.setEnabled(bool(self._spreadsheet_file))
-        self._ss_pick_btn.clicked.connect(self._on_pick_spreadsheet)
-        layout.addWidget(self._ss_pick_btn)
+        details.addLayout(info_row)
+        details.addStretch()
 
         # Initialise label from loaded state
         self._update_ss_file_label()
 
-        return group
+        return row
 
     def _update_ss_file_label(self):
         if not hasattr(self, '_ss_file_label'):
             return
         path = self._spreadsheet_file
         if not path:
-            self._ss_file_label.setText("None")
+            self._ss_file_label.setText("No spreadsheet")
             self._ss_file_label.setToolTip("")
             self._ss_file_label.setStyleSheet(
                 "color: #6f779a; font-style: italic; font-family: Consolas; font-size: 10px;"
             )
             return
-        # Show .../parent_folder/filename — truncate with ellipsis at start if long
-        parts = path.replace("\\", "/").split("/")
-        display = "/".join(parts[-2:]) if len(parts) >= 2 else parts[-1]
-        if len(display) > 42:
-            display = "..." + display[-39:]
-        elif path != display:
-            display = "..." + display
-        self._ss_file_label.setText(display)
+        self._ss_file_label.setText(os.path.basename(path))
         self._ss_file_label.setToolTip(path)
         self._ss_file_label.setStyleSheet(
             "color: #ffffff; font-style: normal; font-family: Consolas; font-size: 10px;"
