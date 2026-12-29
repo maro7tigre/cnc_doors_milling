@@ -139,7 +139,7 @@ In other editors, the button at the left end of the toolbar shows or hides the s
 
 - Use **Iso**, **XY**, **XZ** or **YZ** to change the projection. Scroll to zoom, left-drag to pan and right-drag to rotate. The frame button fits the view and keeps the angle. The home button restores the default isometric view. The dashed arrow switches rapid travel moves on or off.
 - Set the tool diameter, beside the cutter picture, in millimeters (default 15). The shading illustrates the cutter width. The simulator uses this diameter for LinuxCNC parameter `#5410` with simulated tools. Imported tools supply their own interpreter values. The drawing width still follows the diameter control. Saving a type remembers its diameter for its previews. The setting does not edit the G-code or the machine tool table.
-- Press play or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate.
+- Press play or drag the slider to step through motion in execution order. Playback advances one move at a time, independent of feed rate. While it runs, the newest move is orange and the ones before it fade, and the yellow highlight is off until you select a line again.
 - Click the error or warning count and choose an issue or click a colored line number for details. Red marks errors and amber marks warnings. **Partial** means the preview stopped early.
 - The preview in Door Setup draws the cuts of each hinge, the lock and the barrel where they are set. Over the door it draws the whole program from above, with orange dashes for travel and white lines for cuts, so a cut that lands elsewhere stands out. Solid markers mean a profile is missing or has an error.
 
@@ -150,7 +150,7 @@ In other editors, the button at the left end of the toolbar shows or hides the s
 Open the **3D** tab beside the preview in Door Setup, or the **3D door** tab of the simulator in any G-code window. The play button and the slider work as in the toolpath, and the G-code line follows.
 
 - Choose a hinge, the lock or the barrel from the list to look at it up close. The frame button resets the view and the path button draws the toolpath over the wood.
-- Left-drag to turn, right-drag to pan, scroll to zoom.
+- Left-drag to turn, right-drag or middle-drag to move, scroll to zoom. The view turns around and zooms on the spot under the pointer. Double-click to reset the view.
 - Each cut uses the tool diameter saved with its profile type. In the type editor the tab is called **3D cut** and shows the profile on an offcut.
 - Yellow notes report cuts that do not land where Door Setup draws them. In the example door templates the lock starts above the door face and the barrel is measured from the hinge edge. The 3D view cannot see tool offsets, so check these on the machine.
 - Travel between cuts is only shown in the toolpath tab.

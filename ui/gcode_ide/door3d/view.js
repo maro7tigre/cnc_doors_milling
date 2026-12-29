@@ -19,6 +19,7 @@ window.door = {
     document.body.classList.toggle("empty", !data);
     if (!data) return;
     scene.time = Infinity;
+    scene.moves = null;
     scene.setData(data, data.door);
     ends = timeline(data, scene.track);
     this.seek(moves, false);
@@ -30,6 +31,7 @@ window.door = {
     cancelAnimationFrame(frame);
     if (!scene.data) return;
     const last = moves >= ends.length - 1;
+    scene.moves = last ? null : moves;
     const to = last ? Infinity : ends[moves];
     const from = scene.shown ?? 0, goal = Math.min(to, scene.track.total);
     if (!playing || goal <= from) return scene.setTime(to);

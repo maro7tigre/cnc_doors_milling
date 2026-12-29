@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
     QTabBar,
 )
 
+# Newest move first. Solid and wider than the thin dashes of rapid travel.
+TRAIL = ("#ff8a1f", "#a8622a", "#6b4a30")
 PLAY = "Play\nReplay one programmed move per step. Timing is illustrative."
 VIEWS = {"Iso": (45, -35.26438968), "XY": (0, 90), "XZ": (0, 0), "YZ": (-90, 0)}
 
@@ -53,6 +55,7 @@ class Canvas(QWidget):
         self.moves = []
         self.paths = []
         self.selected = set()
+        self.running = False
         self.angles = VIEWS["Iso"]
         self.orbit = None
         self.zoom = 1
@@ -92,10 +95,21 @@ class Canvas(QWidget):
         tr.translate(-self.left - self.w / 2, -self.top - self.h / 2)
         return tr
 
+    def trail(self):
+        """Indexes of the moves just played, newest first. Empty once the program has finished."""
+        if not self.running or self.limit == len(self.moves):
+            return range(0)
+        return range(self.limit - 1, max(-1, self.limit - 1 - len(TRAIL)), -1)
+
     def visible(self):
+        """Moves drawn so far. A running simulation shows its trail in place of the selection."""
+        trail = self.trail()
         for n in range(self.limit):
             move = self.moves[n]
-            active = move.line in self.selected or bool(self.selected.intersection(move.calls))
+            if self.running:
+                active = n in trail
+            else:
+                active = move.line in self.selected or bool(self.selected.intersection(move.calls))
             if move.mode or self.rapid or active:
                 yield move, self.paths[n], active
 
@@ -137,7 +151,7 @@ class Canvas(QWidget):
         active_paths = []
         for move, path, active in self.visible():
             if active:
-                active_paths.append(path)
+                active_paths.append((move, path))
                 continue
             pen = QPen(
                 QColor(("#e79b64", "#64d8bf", "#78baff", "#78baff")[move.mode]),
@@ -151,11 +165,15 @@ class Canvas(QWidget):
                 p.drawEllipse(poly.first(), 2, 2)
             else:
                 p.drawPolyline(poly)
-        p.setPen(QPen(QColor("#ffe260"), 3))
-        for path in active_paths:
+        for age, (move, path) in reversed(list(enumerate(reversed(active_paths)))):
+            pen = QPen(QColor(TRAIL[age] if self.running else "#ffe260"), 3)
+            if self.running and not move.mode:
+                pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
             poly = tr.map(path)
             p.drawPolyline(poly)
-            p.drawEllipse(poly.last(), 4, 4)
+            if not self.running:
+                p.drawEllipse(poly.last(), 4, 4)
         if self.snapshot:
             return
         if self.limit:
@@ -261,7 +279,7 @@ class Simulator(QWidget):
         self.scene = None
         self.scene_moves = None
         self.canvas = Canvas(self)
-        self.canvas.picked.connect(editor.reveal)
+        self.canvas.picked.connect(self.pick_line)
         self.view = QComboBox()
         self.home = QToolButton(self.canvas)
         use_icon(self.home, "home", "Reset to isometric view and fit", "#cfecf2", 18)
@@ -318,11 +336,13 @@ class Simulator(QWidget):
         self.note.hide()
         layout.addWidget(self.note)
         self.door.setToolTip(
-            "Left-drag to turn the door, right-drag to pan, scroll to zoom."
+            "Left-drag to turn, right-drag to move, scroll to zoom on the spot under the pointer.\n"
+            "Double-click to reset the view."
         )
         self.canvas.setToolTip(
             "Orange dashes show rapids, green lines show feeds, blue curves show arcs.\n"
             "Yellow marks the selected source line. Click again to cycle overlaps.\n"
+            "While it plays, bright orange marks the newest move and fades over the ones before.\n"
             "Left-drag to pan, right-drag to rotate, scroll to zoom. Shading illustrates tool width."
         )
         controls = QHBoxLayout()
@@ -419,7 +439,7 @@ class Simulator(QWidget):
 
     def pick_door(self):
         selected = self.canvas.selected
-        moves = self.canvas.moves
+        moves = [] if self.canvas.running else self.canvas.moves
         self.door.call("pick", [
             i for i, move in enumerate(moves)
             if move.line in selected or selected.intersection(move.calls)
@@ -469,8 +489,27 @@ class Simulator(QWidget):
         if self.slider.value() == self.slider.maximum():
             self.play.setChecked(False)
 
+    def finish(self):
+        """Leave the simulation and show the whole program, with the selected line marked."""
+        canvas = self.canvas
+        partial = canvas.limit < len(canvas.moves)
+        self.play.setChecked(False)
+        canvas.running = False
+        canvas.limit = len(canvas.moves)
+        self.slider.blockSignals(True)
+        self.slider.setValue(canvas.limit)
+        self.slider.blockSignals(False)
+        if partial and self.in_3d():
+            self.seek_door()
+
+    def pick_line(self, line):
+        self.finish()
+        self.editor.reveal(line)
+        self.sync()
+
     def seek(self, n):
         self.canvas.limit = n
+        self.canvas.running = True
         if n:
             self.editor.reveal(self.canvas.moves[n - 1].line, playback=True)
         self.canvas.update()
@@ -502,6 +541,7 @@ class Simulator(QWidget):
         for move in moves:
             self.by_line.setdefault(move.line, []).append(move)
         self.canvas.moves = moves
+        self.canvas.running = False
         self.canvas.limit = len(moves)
         self.canvas.rebuild()
         self.slider.blockSignals(True)

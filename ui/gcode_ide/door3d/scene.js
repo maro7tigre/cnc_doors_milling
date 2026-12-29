@@ -1,7 +1,13 @@
 import * as T from "./three.js";
 import { patches, track } from "./carve.js";
+import { Controls } from "./controls.js";
 
 const VIEW = 28;
+/** Milliseconds between frames that start to look jerky. */
+const SLOW = 26;
+/** Newest move first, as colour and strength. WebGL lines are one pixel wide, so the trail is drawn as ribbons. */
+const TRAIL_WIDTH = 3.5;
+const TRAIL = [[0xff6a00, 1], [0xff8c3a, 0.6], [0xffa869, 0.35]];
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 /** Straight-grained veneer, drawn once. */
@@ -72,19 +78,19 @@ const fresh = (d) => {
 export class DoorScene {
   constructor(host) {
     this.host = host;
-    this.renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    this.coarse = 1;
+    this.setSharpness(1);
     host.append(this.renderer.domElement);
     this.scene = new T.Scene();
     this.scene.add(new T.HemisphereLight(0xffffff, 0x9a948a, 1.9));
     this.sun = new T.DirectionalLight(0xffffff, 1.7);
     this.scene.add(this.sun);
     this.camera = new T.PerspectiveCamera(VIEW, 1, 5, 30000);
-    this.controls = new T.OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.addEventListener("change", () => this.draw());
-    this.controls.addEventListener("start", () => {
-      this.flight = null;
-      this.touched = true;
+    this.controls = new Controls(this.camera, this.renderer.domElement, {
+      changed: () => this.draw(),
+      started: () => (this.touched = true),
+      reset: () => this.look(this.focus),
     });
     this.wood = new T.MeshStandardMaterial({ map: woodTexture(), roughness: 0.72 });
     this.raw = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
@@ -93,13 +99,20 @@ export class DoorScene {
       feed: new T.LineBasicMaterial({ color: 0x64d8bf, transparent: true, opacity: 0.8, depthTest: false }),
       rapid: new T.LineBasicMaterial({ color: 0xe79b64, transparent: true, opacity: 0.6, depthTest: false }),
       pick: new T.LineBasicMaterial({ color: 0xffe260, depthTest: false }),
+      trail: new T.MeshBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, side: T.DoubleSide }),
     };
     this.body = new T.Group();
     this.paths = new T.Group();
     this.paths.renderOrder = 5;
     this.tool = new T.Mesh(new T.CylinderGeometry(1, 1, 1, 40), this.steel);
     this.tool.visible = false;
-    this.scene.add(this.body, this.paths, this.tool);
+    this.trail = new T.Mesh(new T.BufferGeometry(), this.lines.trail);
+    this.trail.frustumCulled = false;
+    this.trail.renderOrder = 6;
+    this.trail.visible = false;
+    this.moves = null;
+    this.sun.target = this.body;
+    this.scene.add(this.body, this.paths, this.trail, this.tool);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(host);
     this.time = Infinity;
@@ -138,6 +151,7 @@ export class DoorScene {
     const resized = !this.door || ["width", "height", "thickness", "hand"].some((k) => this.door[k] !== door[k]);
     this.data = data;
     this.door = door;
+    this.controls.setBounds(door.width, door.height, door.thickness);
     this.track = track(data);
     this.cells = patches(data, door);
     this.cursor = 0;
@@ -330,7 +344,48 @@ export class DoorScene {
       mesh.geometry.setDrawRange(0, n * 2);
     }
     this.current = s;
+    this.buildTrail(now);
     this.draw();
+  }
+
+  /** The last moves of a running simulation, up to where the tool is. `moves` is null when it is not running. */
+  buildTrail(now) {
+    const strokes = [], colors = [];
+    const { pieces } = this.track;
+    for (let i = Math.min(this.cursor, pieces.length - 1); this.moves !== null && i >= 0; i--) {
+      const s = pieces[i], age = this.moves - 1 - s.move;
+      if (age >= TRAIL.length) break;
+      if (age < 0 || s.from >= now) continue;
+      const t = Math.min(1, (now - s.from) / (s.to - s.from));
+      strokes.unshift([
+        new T.Vector3(...this.place(s.side, s.a, s.b, s.d)),
+        new T.Vector3(...this.place(s.side, s.a + (s.a1 - s.a) * t, s.b + (s.b1 - s.b) * t, s.d + (s.d1 - s.d) * t)),
+      ]);
+      const [hex, strength] = TRAIL[age], { r, g, b } = new T.Color(hex);
+      colors.unshift(...Array(6).fill([r, g, b, strength]).flat());
+    }
+    this.strokes = strokes;
+    this.trail.visible = strokes.length > 0;
+    if (!this.trail.visible) return;
+    this.trail.geometry.dispose();
+    this.trail.geometry = new T.BufferGeometry();
+    this.trail.geometry.setAttribute("position", new T.BufferAttribute(new Float32Array(strokes.length * 18), 3));
+    this.trail.geometry.setAttribute("color", new T.BufferAttribute(new Float32Array(colors), 4));
+  }
+
+  /** Turn the ribbons to the camera and keep them equally wide on screen. */
+  faceTrail() {
+    if (!this.trail.visible) return;
+    const position = this.trail.geometry.getAttribute("position"), eye = this.camera.position;
+    this.strokes.forEach(([a, b], i) => {
+      const across = b.clone().sub(a).cross(eye.clone().sub(a)).normalize();
+      const [pa, qa, pb, qb] = [a, b].flatMap((p) => {
+        const half = (TRAIL_WIDTH / 2) * this.controls.pixel * p.distanceTo(eye);
+        return [p.clone().addScaledVector(across, half), p.clone().addScaledVector(across, -half)];
+      });
+      [pa, qa, pb, pb, qa, qb].forEach((p, k) => position.setXYZ(i * 6 + k, p.x, p.y, p.z));
+    });
+    position.needsUpdate = true;
   }
 
   setPath(visible) {
@@ -372,36 +427,49 @@ export class DoorScene {
     }
     const direction = new T.Vector3(...from).normalize();
     const spread = Math.tan((VIEW * Math.PI) / 360);
-    const distance = Math.max(tall / 2 / spread, wide / 2 / (spread * this.camera.aspect));
-    const to = { target: new T.Vector3(...target), position: new T.Vector3(...target).addScaledVector(direction, distance) };
-    if (now || still.matches) {
-      this.flight = null;
-      this.controls.target.copy(to.target);
-      this.camera.position.copy(to.position);
-      this.controls.update();
-      return this.draw();
-    }
-    this.flight = { ...to, target0: this.controls.target.clone(), position0: this.camera.position.clone(), start: performance.now() };
-    this.draw();
+    const fit = (across, along) => Math.max(along / 2 / spread, across / 2 / (spread * this.camera.aspect));
+    this.controls.farthest = fit(w * 1.9, h * 1.2) * 1.8;
+    this.controls.go(new T.Vector3(...target), direction, fit(wide, tall), now || still.matches);
   }
 
   draw() {
     if (this.pending) return;
     this.pending = true;
-    requestAnimationFrame(() => {
+    requestAnimationFrame((now) => {
       this.pending = false;
       if (!this.size) return;
-      if (this.flight) {
-        const f = this.flight, t = Math.min(1, (performance.now() - f.start) / 420), ease = 1 - (1 - t) ** 3;
-        this.controls.target.lerpVectors(f.target0, f.target, ease);
-        this.camera.position.lerpVectors(f.position0, f.position, ease);
-        if (t === 1) this.flight = null;
-        this.controls.update();
-        this.draw();
-      }
-      this.sun.position.copy(this.camera.position).add(new T.Vector3(-0.35, 0.55, 0.1).multiplyScalar(this.camera.position.distanceTo(this.controls.target)));
-      this.sun.target = this.body;
+      // After a pause the time since the last frame says nothing about speed.
+      const gap = now - (this.drawnAt ?? 0), running = gap < 150;
+      this.drawnAt = now;
+      const moving = this.controls.step(running ? gap / 1000 : 1 / 60);
+      if (moving) this.keepUp(running ? gap : 0);
+      const { position } = this.camera;
+      this.sun.position.copy(position).add(new T.Vector3(-0.35, 0.55, 0.1).multiplyScalar(position.distanceTo(this.controls.view.target)));
+      this.faceTrail();
       this.renderer.render(this.scene, this.camera);
+      if (moving) this.draw();
     });
+  }
+
+  /** Draw fewer pixels while the view moves if the computer is slow, and all of them once it rests. */
+  keepUp(gap) {
+    this.slow = gap > SLOW ? (this.slow ?? 0) + 1 : 0;
+    if (this.slow >= 3 && this.coarse > 0.5) {
+      this.coarse = Math.max(0.5, this.coarse * 0.75);
+      this.slow = 0;
+    }
+    this.setSharpness(this.coarse);
+    clearTimeout(this.rest);
+    this.rest = setTimeout(() => {
+      if (this.sharpness === 1) return;
+      this.setSharpness(1);
+      this.draw();
+    }, 180);
+  }
+
+  setSharpness(share) {
+    if (share === this.sharpness) return;
+    this.sharpness = share;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * share);
   }
 }

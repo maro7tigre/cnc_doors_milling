@@ -81,6 +81,22 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(canvas.moves[0].points[-1], (30, 0, 0))
         self.assertEqual(editor.toPlainText(), "G0 X30")
 
+    def test_running_shows_a_trail_instead_of_the_selection(self):
+        self.editor.setPlainText("G1 X10 F100\nG1 Y10\nG1 X20\nG1 Y20\nG1 X30")
+        wait()
+        self.editor.reveal(1)
+        marked = lambda: [move.line for move, _, active in self.canvas.visible() if active]
+        self.assertEqual(marked(), [1])
+        self.sim.slider.setValue(4)
+        self.assertEqual(marked(), [2, 3, 4])
+        self.sim.slider.setValue(1)
+        self.assertEqual(marked(), [1])
+        self.sim.slider.setValue(5)
+        self.assertEqual(marked(), [])
+        self.sim.slider.setValue(3)
+        self.sim.pick_line(3)
+        self.assertEqual((marked(), self.canvas.limit), ([3], 5))
+
     def test_narrow_simulator_stacks(self):
         self.editor.resize(445, 540)
         self.app.processEvents()

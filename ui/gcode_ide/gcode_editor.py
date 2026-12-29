@@ -936,11 +936,7 @@ class GCodeEditor(QPlainTextEdit):
     def onCursorPositionChanged(self):
         if self.sim_button.isChecked():
             if not self._seeking:
-                self.simulator.play.setChecked(False)
-                self.simulator.slider.blockSignals(True)
-                self.simulator.slider.setValue(len(self.simulator.canvas.moves))
-                self.simulator.slider.blockSignals(False)
-                self.simulator.canvas.limit = len(self.simulator.canvas.moves)
+                self.simulator.finish()
             self.simulator.sync()
         self.highlightCurrentLine()
         if hasattr(self.module, "updatePreviewColors"):

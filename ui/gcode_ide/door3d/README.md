@@ -1,6 +1,6 @@
 # 3D door view
 
-`carve.js` removes wood along the previewed moves, `scene.js` draws the door and `view.js` is what `door_view.py` calls.
+`carve.js` removes wood along the previewed moves, `scene.js` draws the door, `controls.js` moves the view and `view.js` is what `door_view.py` calls.
 
 `three.js` is `three@0.188.0` (MIT, see `LICENSE-three.txt`), only the classes below, bundled with esbuild so the app works offline. To rebuild it, put this in `entry.js` and run
 `npx esbuild entry.js --bundle --format=esm --minify --legal-comments=inline --outfile=three.js`.
