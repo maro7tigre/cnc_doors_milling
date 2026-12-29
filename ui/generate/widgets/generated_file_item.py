@@ -9,6 +9,7 @@ Border/background reflects sync state: grey → green → red.
 from PySide6.QtWidgets import QFrame, QVBoxLayout, QHBoxLayout, QPushButton, QDialog
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QFont
+from ...widgets.screen_size import resize_to_screen
 from ...widgets.themed_widgets import ThemedLabel
 
 
@@ -27,7 +28,7 @@ class GCodeEditDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(f"Edit {title}")
         self.setModal(True)
-        self.resize(800, 600)
+        resize_to_screen(self, 800, 600)
         self.main_window = main_window
 
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint |

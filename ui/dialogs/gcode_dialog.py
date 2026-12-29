@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QDialogButtonBo
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
+from ..widgets.screen_size import resize_to_screen
 from ..widgets.themed_widgets import ThemedLabel, PurpleButton
 from ..gcode_ide import GCodeEditor
 
@@ -23,7 +24,7 @@ class ProfileGCodeDialog(QDialog):
         
         self.setWindowTitle(f"Edit G-Code: {profile_name}")
         self.setModal(True)
-        self.resize(1000, 700)
+        resize_to_screen(self, 1000, 700)
         
         # Enable maximize/minimize buttons
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | 

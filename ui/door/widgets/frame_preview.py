@@ -31,7 +31,7 @@ class FramePreview(QWidget):
         self.barrel_active = True
         self.orientation = "right"    # "right" or "left"
 
-        self.setMinimumSize(200, 400)
+        self.setMinimumSize(200, 240)
         self.setStyleSheet("background-color: #1d1f28;")
 
     def update_config(self, config):

@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 import os
 
+from ..widgets.screen_size import resize_to_screen
 from ..widgets.themed_widgets import ThemedLabel, ThemedLineEdit, ThemedSplitter
 from ..widgets.simple_widgets import ClickableImageLabel, PlaceholderPixmap, ScaledPreviewLabel
 from ..profile.widgets.type_selector import TypeSelector
@@ -47,7 +48,7 @@ class ProfileEditor(QDialog):
         """Setup dialog UI"""
         self.setWindowTitle(f"{'Edit' if self.is_editing else 'New'} {self.profile_type.capitalize()} Profile")
         self.setModal(True)
-        self.resize(1100, 700)
+        resize_to_screen(self, 1100, 700)
         
         # Enable maximize/minimize buttons
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | 

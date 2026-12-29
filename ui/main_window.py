@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QMainWindow, QTabWidget, QVBoxLayout, QWidget, QInputDialog, QMessageBox, QFileDialog
 from PySide6.QtCore import Qt, QSettings, QObject, Signal
+from .widgets.screen_size import maximize_if_too_big
 from .profile.profile_tab import ProfileTab
 from .door.setup_tab import SetupTab
 from .generate.generate_tab import GenerateTab
@@ -1022,6 +1023,7 @@ class MainWindow(QMainWindow):
 
             if "geometry" in config:
                 self.restoreGeometry(bytes.fromhex(config["geometry"]))
+                maximize_if_too_big(self)
             if "windowState" in config:
                 self.restoreState(bytes.fromhex(config["windowState"]))
 
