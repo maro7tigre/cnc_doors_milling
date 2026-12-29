@@ -196,37 +196,39 @@ class SetupTab(QWidget):
         widget = QWidget()
         layout = QVBoxLayout(widget)
 
-        # Orientation switch with G-code edit links
-        radio_layout = QHBoxLayout()
-        radio_layout.setContentsMargins(10, 0, 10, 4)
+        # Orientation switch. The French names open the G-code of that door.
+        orientation = QWidget()
+        orientation_layout = QHBoxLayout(orientation)
+        orientation_layout.setContentsMargins(0, 0, 4, 4)
+        orientation_layout.setSpacing(4)
 
         self.orientation_group = SimpleDollarRadioGroup("orientation", self)
 
-        self.right_radio = ThemedRadioButton("Right (droite)")
-        self.left_radio = ThemedRadioButton("Left (gauche)")
+        self.right_radio = ThemedRadioButton("Right")
+        self.left_radio = ThemedRadioButton("Left")
 
         self.orientation_group.add_button(self.right_radio, "right")
         self.orientation_group.add_button(self.left_radio, "left")
 
-        radio_layout.addWidget(self.right_radio)
-        self.right_gcode_link = ClickableLabel("Edit")
+        self.right_gcode_link = ClickableLabel("droite")
+        self.right_gcode_link.setToolTip("Edit the G-code of the right door")
         self.right_gcode_link.clicked.connect(self.edit_right_gcode)
-        radio_layout.addWidget(self.right_gcode_link)
-
-        radio_layout.addStretch()
-
-        radio_layout.addWidget(self.left_radio)
-        self.left_gcode_link = ClickableLabel("Edit")
+        self.left_gcode_link = ClickableLabel("gauche")
+        self.left_gcode_link.setToolTip("Edit the G-code of the left door")
         self.left_gcode_link.clicked.connect(self.edit_left_gcode)
-        radio_layout.addWidget(self.left_gcode_link)
 
-        layout.addLayout(radio_layout)
+        orientation_layout.addWidget(self.right_radio)
+        orientation_layout.addWidget(self.right_gcode_link)
+        orientation_layout.addSpacing(14)
+        orientation_layout.addWidget(self.left_radio)
+        orientation_layout.addWidget(self.left_gcode_link)
 
         # Preview area
         self.preview = FramePreview()
         self.preview_tabs = QTabWidget()
         self.preview_tabs.setDocumentMode(True)
         self.preview_tabs.tabBar().setDrawBase(False)
+        self.preview_tabs.setCornerWidget(orientation, Qt.TopRightCorner)
         self.preview_tabs.addTab(self.preview, "Preview")
         # Runs the door program for both tabs, and stays hidden
         self.program = GCodeEditor(self)
