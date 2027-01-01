@@ -65,6 +65,19 @@ class ScaledImageLabel(QLabel):
         self.updatePixmap()
 
 
+class ElidedLabel(QLabel):
+    """One line that shortens in the middle instead of widening the window"""
+
+    def minimumSizeHint(self):
+        return QSize(40, super().minimumSizeHint().height())
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            text = self.fontMetrics().elidedText(self.text(), Qt.ElideMiddle, self.width())
+            painter.setPen(self.palette().windowText().color())
+            painter.drawText(self.rect(), Qt.AlignLeft | Qt.AlignVCenter, text)
+
+
 class ScaledPreviewLabel(QLabel):
     """Preview label that scales to maximum available space while maintaining aspect ratio"""
     
@@ -115,7 +128,6 @@ class ScaledPreviewLabel(QLabel):
                 Qt.SmoothTransformation
             )
             super().setPixmap(scaled)
-            super().setText("")  # Clear any text
         else:
             # Show placeholder text
             super().setPixmap(QPixmap())  # Clear any pixmap

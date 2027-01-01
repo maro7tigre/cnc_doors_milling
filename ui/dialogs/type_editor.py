@@ -5,14 +5,19 @@ Type editor that calls main_window methods directly with clear UI/functionality 
 Now with relative path support for images within the profiles directory.
 """
 
-from PySide6.QtWidgets import QDialog, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QMessageBox, QDialogButtonBox
+from PySide6.QtWidgets import QDialog, QWidget, QTabWidget, QScrollArea, QVBoxLayout, QHBoxLayout, QToolButton, QFileDialog, QMessageBox, QDialogButtonBox
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 import os
 
-from ..widgets.themed_widgets import ThemedLabel, ThemedLineEdit, ThemedSplitter, PurpleButton
+from ..widgets.screen_size import resize_to_screen
+from ..widgets.icons import use_icon
+from ..widgets.themed_widgets import ThemedLabel, ThemedLineEdit, ThemedSplitter
 from ..widgets.simple_widgets import ClickableImageLabel, PlaceholderPixmap
 from ..gcode_ide import GCodeEditor
+from ..gcode_ide.program import DEFAULT_DIAMETER
+from ..gcode_ide.snapshots import snapshot, thumbnail, uploaded, show_warning
+from .dimensions import DimensionDialog, annotated_image
 
 
 class TypeEditor(QDialog):
@@ -27,6 +32,7 @@ class TypeEditor(QDialog):
         self.main_window = self.find_main_window(parent)
         self.image_path = type_data.get("image") if type_data else None
         self.preview_path = type_data.get("preview") if type_data else None
+        self.dimensions = self.type_data.get("dimensions")
         self.is_editing = bool(type_data)
         self.original_name = type_data.get("name") if type_data else None
         
@@ -44,7 +50,7 @@ class TypeEditor(QDialog):
         """Setup dialog UI"""
         self.setWindowTitle(f"{'Edit' if self.is_editing else 'New'} {self.profile_type.capitalize()} Type")
         self.setModal(True)
-        self.resize(1000, 700)
+        resize_to_screen(self, 1100, 700)
         
         # Enable maximize/minimize buttons
         self.setWindowFlags(Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | 
@@ -64,16 +70,29 @@ class TypeEditor(QDialog):
         content_split = ThemedSplitter(Qt.Horizontal)
         layout.addWidget(content_split, 1)
         
-        # Left side - Images and name
-        left_widget = self.create_left_section()
-        content_split.addWidget(left_widget)
-        
-        # Right side - GCode editor
-        right_widget = self.create_right_section()
-        content_split.addWidget(right_widget)
-        
-        content_split.setSizes([300, 700])
-        
+        content_split.setChildrenCollapsible(False)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.setMinimumWidth(270)
+        self.tabs.tabBar().setExpanding(True)
+        self.tabs.setStyleSheet("""
+            QTabWidget::pane {border: 0; background: #202635;}
+            QTabBar::tab {background: #242a39; color: #b7c1d6;
+                border-bottom: 2px solid #343b50; height: 40px; padding: 0 14px;}
+            QTabBar::tab:hover {color: white;}
+            QTabBar::tab:selected {background: #202635; color: #82e4cd;
+                border-bottom: 2px solid #64d8bf;}
+        """)
+        profile = QScrollArea()
+        profile.setWidgetResizable(True)
+        profile.setFrameShape(QScrollArea.NoFrame)
+        profile.setWidget(self.create_left_section())
+        self.tabs.addTab(profile, "Profile")
+        content_split.addWidget(self.tabs)
+        content_split.addWidget(self.create_right_section())
+        self.gcode_edit.attach_simulation_tab(self.tabs)
+        content_split.setSizes([420, 660])
+
         # Dialog buttons
         buttons = self.create_dialog_buttons()
         layout.addWidget(buttons)
@@ -81,7 +100,10 @@ class TypeEditor(QDialog):
     def create_left_section(self):
         """Create left section with images and name"""
         left_widget = QWidget()
+        left_widget.setStyleSheet("QWidget {background-color: #202635;}")
         left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(18, 18, 18, 18)
+        left_layout.setSpacing(8)
         
         # Type name
         left_layout.addWidget(ThemedLabel("Type Name:"))
@@ -100,9 +122,19 @@ class TypeEditor(QDialog):
         left_layout.addSpacing(20)
         
         # Preview image
-        left_layout.addWidget(ThemedLabel("Preview Image:"))
+        header = QHBoxLayout()
+        header.addWidget(ThemedLabel("Dimension preview"))
+        header.addStretch()
+        self.set_button = QToolButton()
+        use_icon(self.set_button, "dimension", "Draw labeled arrows on a simulation snapshot", "#86ead4")
+        self.set_button.setStyleSheet("QToolButton {color:#86ead4; padding:4px 12px; background:#284943; border-radius:4px;}")
+        self.set_button.clicked.connect(self.set_dimensions)
+        header.addWidget(self.set_button)
+        left_layout.addLayout(header)
         self.preview_label = ClickableImageLabel((200, 200))
         self.preview_label.clicked.connect(self.select_preview)
+        self.preview_label.setToolTip("Click to load an image or use the arrow button to draw dimensions")
+        self.image_label.setToolTip("Click to choose a custom image")
         self.set_placeholder_preview()
         left_layout.addWidget(self.preview_label, alignment=Qt.AlignCenter)
         
@@ -112,26 +144,10 @@ class TypeEditor(QDialog):
     
     def create_right_section(self):
         """Create right section with GCode editor"""
-        right_widget = QWidget()
-        right_layout = QVBoxLayout(right_widget)
-        
-        # GCode header
-        gcode_header = QHBoxLayout()
-        right_layout.addLayout(gcode_header)
-        
-        gcode_header.addWidget(ThemedLabel("G-Code Template:"))
-        gcode_header.addStretch()
-        
-        upload_btn = PurpleButton("Upload")
-        upload_btn.clicked.connect(self.upload_gcode)
-        gcode_header.addWidget(upload_btn)
-        
-        save_btn = PurpleButton("Save")
-        save_btn.clicked.connect(self.save_gcode)
-        gcode_header.addWidget(save_btn)
-        
         # G-code editor with $ variables support from main_window
-        self.gcode_edit = GCodeEditor(self)
+        self.gcode_edit = GCodeEditor(self, fragment=self.profile_type)
+        self.gcode_edit.simulator.diameter.setValue(self.type_data.get("tool_diameter",DEFAULT_DIAMETER))
+        self.gcode_edit.program_changed.connect(self.refresh_images)
         if self.main_window:
             dollar_vars = self.main_window.get_dollar_variable()
             self.gcode_edit.set_dollar_variables_info(dollar_vars)
@@ -140,16 +156,15 @@ class TypeEditor(QDialog):
             "Enter G-code with variables:\n"
             "L variables: {L1}, {L2:default}\n"
             "Custom variables: {custom_var:default}\n"
-            "$ variables: {$frame_height}, {$lock_position}, etc.\n\n"
-            "Click the ? button to see all available $ variables."
+            "$ variables: {$door_height}, {$lock_x_position}, etc.\n\n"
+            "Click {$} to see all available $ variables."
         )
         
         # Connect to variable changes
         self.gcode_edit.variables_changed.connect(self.on_variables_changed)
         
-        right_layout.addWidget(self.gcode_edit)
-        
-        return right_widget
+        self.gcode_edit.add_file_menu(self.upload_gcode, self.save_gcode)
+        return self.gcode_edit
     
     def create_dialog_buttons(self):
         """Create dialog buttons"""
@@ -190,16 +205,8 @@ class TypeEditor(QDialog):
             self.name_edit.setText(self.type_data.get("name", ""))
             self.gcode_edit.setPlainText(self.type_data.get("gcode", ""))
             
-            if self.image_path:
-                pixmap = QPixmap(self.image_path)
-                if not pixmap.isNull():
-                    self.image_label.setPixmap(pixmap.scaled(150, 150, Qt.KeepAspectRatio))
-            
-            if self.preview_path:
-                pixmap = QPixmap(self.preview_path)
-                if not pixmap.isNull():
-                    self.preview_label.setPixmap(pixmap.scaled(200, 200, Qt.KeepAspectRatio))
-            
+            self.refresh_images(self.gcode_edit.program)
+
             # Load existing data if editing
             if self.type_data.get("gcode"):
                 # Trigger variable detection
@@ -211,6 +218,39 @@ class TypeEditor(QDialog):
         if variables:
             var_names = [f"{{{name}{':' + default if default else ''}}}" for name, default in variables]
     
+    def refresh_images(self, program):
+        sim = self.gcode_edit.simulator
+        show_warning(self.image_label,program)
+        show_warning(self.preview_label,program)
+        image = uploaded(self.image_path)
+        preview = annotated_image(self.dimensions) if self.dimensions else uploaded(self.preview_path)
+        if image.isNull():
+            image = snapshot(program,sim.diameter.value(),size=320)
+        if preview.isNull():
+            preview = snapshot(program,sim.diameter.value())
+        if image.isNull():
+            self.set_placeholder_image()
+        else:
+            thumbnail(self.image_label,image)
+        if preview.isNull():
+            self.set_placeholder_preview()
+        else:
+            thumbnail(self.preview_label,preview)
+
+    def set_dimensions(self):
+        sim = self.gcode_edit.simulator
+        base = snapshot(self.gcode_edit.program,sim.diameter.value(),sim.canvas)
+        if base.isNull() and not self.dimensions:
+            QMessageBox.information(self,"No simulation available",
+                                    "Wait for analysis or check the code for a complete toolpath.")
+            return
+        dialog = DimensionDialog(base,self.dimensions,self,program=self.gcode_edit.program,diameter=sim.diameter.value(),kind=self.profile_type)
+        if dialog.exec() == QDialog.Accepted:
+            self.dimensions = dialog.drawing()
+            self.preview_path = None
+            self.refresh_images(self.gcode_edit.program)
+        dialog.deleteLater()
+
     def select_image(self):
         """Select type image with profiles/images as default directory"""
         filename, _ = QFileDialog.getOpenFileName(
@@ -229,6 +269,7 @@ class TypeEditor(QDialog):
             "Images (*.png *.jpg *.jpeg *.bmp *.gif *.tiff);;All Files (*)"
         )
         if filename:
+            self.dimensions = None
             self.preview_path = filename
             pixmap = QPixmap(filename)
             self.preview_label.setPixmap(pixmap.scaled(200, 200, Qt.KeepAspectRatio))
@@ -263,6 +304,7 @@ class TypeEditor(QDialog):
         # Validate type name
         name = self.name_edit.text().strip()
         if not name:
+            self.tabs.setCurrentIndex(0)
             QMessageBox.warning(self, "Missing Name", 
                               "Please enter a type name before saving.")
             self.name_edit.setFocus()
@@ -279,6 +321,8 @@ class TypeEditor(QDialog):
             
             # Allow same name if editing the same type
             if name in existing_types and (not self.is_editing or name != self.original_name):
+                self.tabs.setCurrentIndex(0)
+                self.name_edit.setFocus()
                 QMessageBox.warning(self, "Name Exists", 
                                   f"A type named '{name}' already exists.")
                 return
@@ -300,6 +344,8 @@ class TypeEditor(QDialog):
             "gcode": self.gcode_edit.toPlainText(),
             "image": self.image_path,
             "preview": self.preview_path,
+            "dimensions": self.dimensions,
+            "tool_diameter": self.gcode_edit.simulator.diameter.value(),
             "variables": self.gcode_edit.getVariables()
         }
         

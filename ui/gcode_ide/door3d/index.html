@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>loading</title>
+<style>
+  html, body, #scene { margin: 0; height: 100%; overflow: hidden; background: #141821; }
+  canvas { display: block; }
+  p { display: none; position: absolute; inset: 0; place-content: center; margin: 0; color: #adb9d1; font: 13px sans-serif; }
+  .empty p { display: grid; }
+  .empty #scene { visibility: hidden; }
+</style>
+<body class="empty">
+<div id="scene"></div>
+<p>No cut reaches the door</p>
+<script type="module" src="view.js"></script>

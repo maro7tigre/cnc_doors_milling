@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QMainWindow, QTabWidget, QVBoxLayout, QWidget, QInputDialog, QMessageBox, QFileDialog
 from PySide6.QtCore import Qt, QSettings, QObject, Signal
+from .widgets.screen_size import maximize_if_too_big
 from .profile.profile_tab import ProfileTab
 from .door.setup_tab import SetupTab
 from .generate.generate_tab import GenerateTab
@@ -895,7 +896,8 @@ class MainWindow(QMainWindow):
                     pattern = rf'\{{{re.escape(var_name)}(?::[^}}]+)?\}}'
                     result = re.sub(pattern, str(value), result)
 
-        return result
+        # A variable added to the type after the profile was saved has only its default
+        return re.sub(r'\{(?!\$)[^{}:]+:([^{}]+)\}', r'\1', result)
 
     # MARK: - Getters
 
@@ -983,6 +985,16 @@ class MainWindow(QMainWindow):
         """Get generated gcode"""
         return self.generated_gcodes.get(name, "")
 
+    def get_tool_diameters(self) -> Dict[str, float]:
+        """Simulated tool diameter of each selected profile whose type has one saved"""
+        diameters = {}
+        for kind in ("hinge", "lock", "barrel"):
+            profile = getattr(self, kind + "s_profiles").get(self.get_dollar_variable("selected_" + kind)) or {}
+            data = getattr(self, kind + "s_types").get(profile.get("type")) or {}
+            if "tool_diameter" in data:
+                diameters[kind] = data["tool_diameter"]
+        return diameters
+
     def get_dollar_variable(self, name: str = None):
         """Get $variable or all $variables if name is None"""
         if name is None:
@@ -1022,6 +1034,7 @@ class MainWindow(QMainWindow):
 
             if "geometry" in config:
                 self.restoreGeometry(bytes.fromhex(config["geometry"]))
+                maximize_if_too_big(self)
             if "windowState" in config:
                 self.restoreState(bytes.fromhex(config["windowState"]))
 

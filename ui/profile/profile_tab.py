@@ -7,6 +7,7 @@ Profile selection tab with proper event subscriptions and no recursion loops.
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout
 from PySide6.QtCore import Signal, Qt
 
+from ..widgets.icons import add_icon
 from ..widgets.themed_widgets import ThemedSplitter, ThemedLabel, BlueButton, PurpleButton, GreenButton
 from .widgets.profile_grid import ProfileGrid
 from ..dialogs.profile_editor import ProfileEditor
@@ -65,18 +66,18 @@ class ProfileTab(QWidget):
         """Create top toolbar with buttons"""
         toolbar_layout = QHBoxLayout()
 
-        self.save_project_button = BlueButton("Save Project")
+        self.save_project_button = add_icon(BlueButton("Save Project"), "save_project", "#00c4fe")
         toolbar_layout.addWidget(self.save_project_button)
 
-        self.load_project_button = BlueButton("Load Project")
+        self.load_project_button = add_icon(BlueButton("Load Project"), "load_project", "#00c4fe")
         toolbar_layout.addWidget(self.load_project_button)
 
         toolbar_layout.addStretch()
 
-        self.save_set_button = PurpleButton("Save Set")
+        self.save_set_button = add_icon(PurpleButton("Save Set"), "save_set", "#BB86FC")
         toolbar_layout.addWidget(self.save_set_button)
 
-        self.load_set_button = PurpleButton("Load Set")
+        self.load_set_button = add_icon(PurpleButton("Load Set"), "load_set", "#BB86FC")
         toolbar_layout.addWidget(self.load_set_button)
 
         return toolbar_layout
@@ -90,7 +91,7 @@ class ProfileTab(QWidget):
         left_layout = QVBoxLayout(left_widget)
         left_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.hinge_grid = ProfileGrid("hinge", ProfileEditor)
+        self.hinge_grid = ProfileGrid("hinge", ProfileEditor, main_window=self.main_window)
         left_layout.addWidget(self.hinge_grid)
 
         # Center - Lock Profiles
@@ -98,7 +99,7 @@ class ProfileTab(QWidget):
         center_layout = QVBoxLayout(center_widget)
         center_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.lock_grid = ProfileGrid("lock", ProfileEditor)
+        self.lock_grid = ProfileGrid("lock", ProfileEditor, main_window=self.main_window)
         center_layout.addWidget(self.lock_grid)
 
         # Right side - Barrel Profiles
@@ -106,7 +107,7 @@ class ProfileTab(QWidget):
         right_layout = QVBoxLayout(right_widget)
         right_layout.setContentsMargins(0, 0, 0, 0)
 
-        self.barrel_grid = ProfileGrid("barrel", ProfileEditor)
+        self.barrel_grid = ProfileGrid("barrel", ProfileEditor, main_window=self.main_window)
         right_layout.addWidget(self.barrel_grid)
 
         splitter.addWidget(left_widget)

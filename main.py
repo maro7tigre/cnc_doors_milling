@@ -1,4 +1,5 @@
 import sys
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QPalette, QColor
 from ui.main_window import MainWindow
@@ -6,6 +7,8 @@ from theme_manager import ThemeManager
 
 def main():
     """Main application entry point"""
+    # The 3D door view starts its web engine later, which needs shared contexts from the start.
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     app.setApplicationName("CNC Frame Wizard")
 
