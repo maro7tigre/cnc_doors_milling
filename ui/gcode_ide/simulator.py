@@ -1,8 +1,10 @@
 """Interactive orthographic preview of source-indexed toolpaths."""
 
+from itertools import accumulate
 import math
 from ..widgets.icons import TOOL, TOOL_ON, icon, icon_label, use_icon
 from .program import DEFAULT_DIAMETER
+from .timing import clock
 from .door_model import Door, door_scene, profile_scene
 from .door_view import DoorView
 from PySide6.QtCore import QPointF, Qt, Signal, QTimer
@@ -23,6 +25,10 @@ from PySide6.QtWidgets import (
 # Newest move first. Solid and wider than the thin dashes of rapid travel.
 TRAIL = ("#ff8a1f", "#a8622a", "#6b4a30")
 PLAY = "Play\nReplay one programmed move per step. Timing is illustrative."
+TIME = (
+    "Machining time at 100% feed, with the speeds and accelerations of the machine.\n"
+    "Spindle start and hand tool changes are not counted."
+)
 VIEWS = {"Iso": (45, -35.26438968), "XY": (0, 90), "XZ": (0, 0), "YZ": (-90, 0)}
 
 
@@ -275,6 +281,7 @@ class Simulator(QWidget):
         tools = QHBoxLayout()
         layout.addLayout(tools)
         self.by_line = {}
+        self.elapsed = [0]
         self.door = DoorView(self)
         self.scene = None
         self.scene_moves = None
@@ -356,6 +363,7 @@ class Simulator(QWidget):
         self.slider.valueChanged.connect(self.seek)
         controls.addWidget(self.slider)
         self.status = QLabel()
+        self.status.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         controls.addWidget(self.status)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.advance)
@@ -530,14 +538,17 @@ class Simulator(QWidget):
                 move = self.canvas.moves[n - 1] if n and n < len(self.canvas.moves) else matches[0]
                 x, y, z = move.points[-1]
                 detail = f" · G{move.mode}  X{x:.3f}  Y{y:.3f}  Z{z:.3f}"
-        self.status.setText(f"{n} / {len(self.canvas.moves)}")
-        self.status.setToolTip(f"Move {n} of {len(self.canvas.moves)} · L{line}{suffix}{detail}")
-        self.slider.setToolTip(self.status.toolTip())
+        total = len(self.canvas.moves)
+        self.status.setText(f"{n} / {total}\n{clock(self.elapsed[n])} / {clock(self.elapsed[-1])}")
+        position = f"Move {n} of {total} · L{line}{suffix}{detail}"
+        self.slider.setToolTip(position)
+        self.status.setToolTip(f"{position}\n{TIME}")
 
     def load(self, moves):
         self.play.setChecked(False)
         self.play.setEnabled(bool(moves))
         self.by_line = {}
+        self.elapsed = [0, *accumulate(move.seconds for move in moves)]
         for move in moves:
             self.by_line.setdefault(move.line, []).append(move)
         self.canvas.moves = moves

@@ -21,7 +21,7 @@ class SelectionTests(unittest.TestCase):
                 directory.mkdir()
                 (directory / "gcode.so").touch()
                 (directory / "VERSION").write_text("2.9.10")
-            good = dict(error=None, moves=[[1, 0, [[1, 2, 0]], 17]])
+            good = dict(error=None, moves=[[1, 0, [[1, 2, 0]], 17, {}]])
             with patch.object(bridge, "candidates", return_value=options), patch.object(
                 bridge, "run"
             ) as run:

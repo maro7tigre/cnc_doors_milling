@@ -25,6 +25,13 @@ class MachineConfig:
     tools: tuple = ()
     limits: tuple = ()
     subs: tuple = ()
+    # Motion of the SCM door machine, from its scm_cnc.ini. In mm and seconds.
+    velocity: tuple = (380, 450, 320)
+    acceleration: tuple = (350, 350, 180)
+    max_velocity: float = 450
+    override: float = 1.2
+    cycle: float = 0.004
+    tolerance: float = 0.025
 
     def ini(self):
         return (
@@ -69,6 +76,15 @@ def tool_rows(path):
     return tuple(rows)
 
 
+def start_tolerance(startup, scale):
+    """Corner tolerance in mm that the startup code sets, -1 when it asks for exact stops."""
+    words = "".join(startup.upper().split())
+    if re.search(r"G0*61(?!\d)", words):
+        return -1
+    given = re.search(r"G0*64.*?P(\d*\.?\d+)", words)
+    return float(given[1]) * (25.4 if "G20" in words else scale if "G21" not in words else 1) if given else 0
+
+
 def load(path):
     path = Path(path)
     section = ""
@@ -101,6 +117,16 @@ def load(path):
                 if not math.isfinite(number):
                     raise ValueError("Invalid axis limit")
                 limits.append((i, key, number))
+    def positive(section, key, default, factor=1):
+        number = float(field(section, key, "0")) * factor
+        return number if math.isfinite(number) and number > 0 else default
+
+    def motion(key, defaults):
+        return tuple(
+            positive("AXIS_" + a, key, positive(f"JOINT_{i}", key, default, scale), scale)
+            for i, (a, default) in enumerate(zip("XYZ", defaults))
+        )
+
     startup = field("RS274NGC", "RS274NGC_STARTUP_CODE")
     if blocked(startup) or not re.fullmatch(r"[a-zA-Z0-9.+\-\s]*", startup):
         raise ValueError("Only plain startup words with numeric values are supported")
@@ -133,4 +159,10 @@ def load(path):
         tools,
         tuple(limits),
         tuple(subs.items()),
+        motion("MAX_VELOCITY", DEFAULT.velocity),
+        motion("MAX_ACCELERATION", DEFAULT.acceleration),
+        positive("TRAJ", "MAX_LINEAR_VELOCITY", DEFAULT.max_velocity, scale),
+        max(1.0, positive("DISPLAY", "MAX_FEED_OVERRIDE", 1.0)),
+        positive("EMCMOT", "SERVO_PERIOD", DEFAULT.cycle, 1e-9),
+        start_tolerance(startup, scale),
     )

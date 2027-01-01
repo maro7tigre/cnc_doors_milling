@@ -4,6 +4,7 @@ import ctypes
 import json
 import math
 from pathlib import Path
+import re
 import resource
 import sys
 
@@ -34,6 +35,7 @@ def xyz(position):
 settings = json.loads(Path("settings.json").read_text())
 axis_names = "XYZABCUVW"
 tools = settings["tools"]
+blocks = Path("program.ngc").read_text(encoding="utf8").split("\n")
 scale = 1 if settings["units"] == "mm" else 25.4
 
 
@@ -52,9 +54,28 @@ class Canon(Translated, ArcsToSegmentsMixin):
         self.remaining = budget
         self.points = 0
         self.moves = []
+        self.feed = 0
+        self.tolerance = settings["tolerance"]
+        self.exact = False
+        self.read = 0
+        self.per_turn = 0
+        self.rest = None
 
     def next_line(self, state):
         self.line = state.sequence_number
+        self.exact = state.path_mode in (610, 611)
+        self.per_turn = state.speed if state.feed_mode == 950 else 0
+        # Blocks without motion are not reported, so catch up on the ones in between.
+        for block in blocks[self.read if self.read < self.line else self.line - 1 : self.line]:
+            self.read_tolerance(block, 25.4 if state.units == 200 else 1)
+        self.read = self.line
+
+    def read_tolerance(self, block, unit):
+        """The parser does not report the P word of G64. Expressions in it count as no P."""
+        words = "".join(re.sub(r"\([^)]*\)|;.*", "", block).upper().split())
+        if re.search(r"G0*64(?![\d.])", words):
+            given = re.search(r"P(\d*\.?\d+)", words)
+            self.tolerance = float(given[1]) * unit if given else 0
 
     def get_external_length_units(self):
         return 1.0 / scale
@@ -79,11 +100,18 @@ class Canon(Translated, ArcsToSegmentsMixin):
 
     def change_tool(self, pocket):
         self.tool = pocket
+        self.rest = self.rest or 0
+
+    def dwell(self, seconds):
+        self.rest = (self.rest or 0) + seconds
+
+    def set_feed_rate(self, rate):
+        self.feed = rate * 25.4
 
     def ignore(self, *args):
         pass
 
-    comment = message = dwell = set_feed_mode = set_feed_rate = ignore
+    comment = message = set_feed_mode = ignore
     set_traverse_rate = tool_offset = user_defined_function = ignore
 
     def move(self, mode, positions):
@@ -94,7 +122,13 @@ class Canon(Translated, ArcsToSegmentsMixin):
             raise ValueError(self.failure)
         points = [xyz(self.lo)]
         points.extend(map(xyz, positions))
-        self.moves.append((self.line, mode, points, {1: 17, 3: 18, 2: 19}[self.plane]))
+        pace = dict(
+            feed=self.feed * (self.per_turn or 1) if mode else 0,
+            tolerance=-1 if self.exact else self.tolerance,
+            rest=self.rest,
+        )
+        self.rest = None
+        self.moves.append((self.line, mode, points, {1: 17, 3: 18, 2: 19}[self.plane], pace))
         self.lo = positions[-1]
 
     def straight_feed_translated(self, *position):
@@ -142,7 +176,8 @@ def setup_tool_table(diameter):
 
 canon = Canon(float(sys.argv[2]), int(sys.argv[3]))
 setup_tool_table(canon.diameter)
-startup = ["G21" if scale == 1 else "G20"]
+# The parser starts in exact stop, a real LinuxCNC in G64.
+startup = ["G21" if scale == 1 else "G20", "G64"]
 if settings["startup"]:
     startup.append(settings["startup"])
 if sys.argv[4]:

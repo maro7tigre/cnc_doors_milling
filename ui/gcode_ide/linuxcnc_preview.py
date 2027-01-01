@@ -75,6 +75,7 @@ def run(directory, lines, diameter, budget, sign, machine=config.DEFAULT):
                     units=machine.units,
                     startup=machine.startup,
                     tools=machine.tools,
+                    tolerance=machine.tolerance,
                 )
             )
         )
@@ -154,8 +155,8 @@ def preview(backend, source, variables, sign, diameter, budget, fragment):
         return origins[max(0, min(sequence - 1, len(origins) - 1))]
 
     program.moves = [
-        Move(original(seq), mode, tuple(map(tuple, points)), plane=plane)
-        for seq, mode, points, plane in result["moves"]
+        Move(original(seq), mode, tuple(map(tuple, points)), plane=plane, **pace)
+        for seq, mode, points, plane, pace in result["moves"]
     ]
     if result["error"] is not None:
         line = original(result["line"])

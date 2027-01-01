@@ -4,7 +4,9 @@ from dataclasses import dataclass, field
 import re
 
 from .expressions import Reader, Unsupported
+from . import machine_config
 from .motion import Machine, Move
+from .timing import timed
 from .linuxcnc_reference import ERROR, G_GROUP, M_GROUP, WORD_RULES
 
 
@@ -264,7 +266,7 @@ def simulate_approximate(
     source, variables=None, *, sign=1, budget=50000, diameter=DEFAULT_DIAMETER, fragment=True
 ):
     result = Program()
-    machine = Machine(diameter)
+    machine = Machine(diameter, machine_config.current.tolerance)
     params = {5410: diameter, 5400: 1}
     if fragment:
         params["_X_SIGN"] = sign
@@ -442,7 +444,17 @@ def simulate_approximate(
                         raise ValueError("No saved modal state")
                     _, modal, machine.feed, machine.unit = saved[len(calls)]
                     machine.modal = modal.copy()
-                for mode, path in machine.block(codes, values, warn) or ():
+                if codes.get(13) == 64:
+                    machine.tolerance = values.get("P", 0) * machine.unit
+                elif 13 in codes:
+                    machine.tolerance = -1
+                machine.speed = values.get("S", machine.speed)
+                moved = machine.block(codes, values, warn) or ()
+                if codes.get(0) == 4:
+                    machine.rest = (machine.rest or 0) + values["P"]
+                elif 6 in ms:
+                    machine.rest = machine.rest or 0
+                for mode, path in moved:
                     if machine.trim:
                         machine.trim_previous(result.moves)
                     if mode in (0, 1):
@@ -455,6 +467,7 @@ def simulate_approximate(
                             path,
                             tuple(blocks[i].line for i, _, _ in calls),
                             machine.modal[2],
+                            **machine.pace(mode, path),
                         )
                     )
                 if 2 in ms or 30 in ms:
@@ -477,7 +490,10 @@ def simulate(
 
     backend = runtime()
     if backend is not None:
-        return preview(backend, source, variables or {}, sign, diameter, budget, fragment)
-    return simulate_approximate(
-        source, variables, sign=sign, budget=budget, diameter=diameter, fragment=fragment
-    )
+        program = preview(backend, source, variables or {}, sign, diameter, budget, fragment)
+    else:
+        program = simulate_approximate(
+            source, variables, sign=sign, budget=budget, diameter=diameter, fragment=fragment
+        )
+    program.moves = timed(program.moves, machine_config.current)
+    return program

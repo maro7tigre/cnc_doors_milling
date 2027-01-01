@@ -17,6 +17,10 @@ class Move:
     points: tuple
     calls: tuple = ()
     plane: int = 17
+    feed: float = 0  # mm/min, 0 on rapids
+    tolerance: float = 0  # G64 P in mm, 0 without P, -1 for an exact stop
+    rest: float | None = None  # seconds standing still first, None when the motion is not interrupted
+    seconds: float = 0
 
 
 def arc(start, end, words, plane, clockwise, absolute, scale, offset, compensation=0, center=None):
@@ -116,13 +120,16 @@ def arc(start, end, words, plane, clockwise, absolute, scale, offset, compensati
 
 
 class Machine:
-    def __init__(self, diameter=15):
+    def __init__(self, diameter=15, tolerance=0):
         self.position = self.local = self.length = (0.0, 0.0, 0.0)
         self.work = [self.position] * 9
         self.modal_origins = (54, 55, 56, 57, 58, 59, 59.1, 59.2, 59.3)
         self.modal = {1: 80, 2: 17, 3: 90, 4: 91.1, 6: 21, 5: 94}
         self.feed = 1
         self.diameter = diameter
+        self.tolerance = tolerance
+        self.rest = None
+        self.speed = 0
         self.cutter = 0
         self.actual = self.position
         self.entry = False
@@ -137,6 +144,16 @@ class Machine:
         self.tool = -1
         self.spindle = False
         self.last_straight = self.actual
+
+    def pace(self, mode, path):
+        """Feed in mm/min, corner tolerance and pause of the next move."""
+        rest, self.rest = self.rest, None
+        feed = self.feed * self.unit
+        if self.modal[5] == 93:
+            feed = self.feed * sum(map(math.dist, path, path[1:]))
+        elif self.modal[5] == 95:
+            feed *= self.speed
+        return dict(feed=feed if mode else 0, tolerance=self.tolerance, rest=rest)
 
     @property
     def origin_index(self):
